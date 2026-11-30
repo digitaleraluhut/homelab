@@ -144,7 +144,7 @@ describe("config.js (Renovate global config)", () => {
     new Function("module", "require", "process", source)(module, require, {
       env: { RENOVATE_TOKEN_FILE: file },
     });
-    expect(module.exports).toEqual({ token: "ghs_fromfile" });
+    expect(module.exports).toEqual({ token: "ghs_fromfile", repositoryCache: "enabled" });
   });
 });
 

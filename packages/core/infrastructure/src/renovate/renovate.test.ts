@@ -126,6 +126,7 @@ describe("renovate CronJob: pod security restricted", () => {
     expect(podSpec().securityContext).toEqual({
       runAsNonRoot: true,
       runAsUser: 12021,
+      fsGroup: 12021,
       seccompProfile: { type: "RuntimeDefault" },
     });
   });
@@ -157,5 +158,33 @@ describe("memory for large repositories", () => {
     };
     expect(c.env.find((e) => e.name === "NODE_OPTIONS")?.value).toBe("--max-old-space-size=3072");
     expect(c.resources.limits.memory).toBe("4Gi");
+  });
+});
+
+describe("persistent cache", () => {
+  it("keeps Renovate's base directory on a claim of its own, without backup", () => {
+    const claim = byType("kubernetes:core/v1:PersistentVolumeClaim");
+    expect(claim?.inputs).toMatchObject({
+      metadata: { name: "renovate-cache", namespace: "renovate" },
+      spec: { accessModes: ["ReadWriteOnce"], storageClassName: "longhorn-uncritical" },
+    });
+    const vol = podSpec().volumes?.find((v) => (v as { name: string }).name === "cache") as {
+      persistentVolumeClaim: { claimName: string };
+    };
+    expect(vol.persistentVolumeClaim.claimName).toBe("renovate-cache");
+    expect(renovate()?.volumeMounts).toContainEqual({ name: "cache", mountPath: "/tmp/renovate" });
+  });
+
+  it("makes the volume writable for the image's user", () => {
+    expect(
+      (podSpec() as unknown as { securityContext: { fsGroup: number } }).securityContext.fsGroup
+    ).toBe(12021);
+  });
+
+  it("enables the repository cache in the global config", () => {
+    const cm = byType("kubernetes:core/v1:ConfigMap");
+    expect((cm?.inputs.data as Record<string, string>)["config.js"]).toContain(
+      'repositoryCache: "enabled"'
+    );
   });
 });
