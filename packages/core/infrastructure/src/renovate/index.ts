@@ -39,6 +39,10 @@ const IMAGE_UID = 12021;
 const TOKEN_DIR = "/run/renovate-token";
 const SCRIPTS_INIT_DIR = "/opt/renovate-token";
 const CONFIG_DIR = "/etc/renovate";
+// Renovate's working and cache directory (default baseDir): clones, the repository cache, package
+// manager caches and tools it installs. Kept on a volume so a run starts warm: without it every run
+// cloned, looked up and installed everything again (homelab took about 15 minutes per run, 2026-11-29).
+const BASE_DIR = "/tmp/renovate";
 const readScript = (file: string) => fs.readFileSync(path.join(__dirname, file), "utf8");
 
 export interface RenovateArgs {
@@ -114,6 +118,22 @@ export function createRenovate(args: RenovateArgs, opts?: pulumi.ResourceOptions
     { ...opts, dependsOn: [ns] }
   );
 
+  // Only a cache: losing it costs one slow run, so no backup (longhorn-uncritical). One run at a time
+  // (concurrencyPolicy Forbid), so ReadWriteOnce is enough. Named claim (not an output reference): the
+  // Longhorn classes bind on first use.
+  new k8s.core.v1.PersistentVolumeClaim(
+    "renovate-cache",
+    {
+      metadata: { name: "renovate-cache", namespace: NAMESPACE, labels: LABELS },
+      spec: {
+        accessModes: ["ReadWriteOnce"],
+        storageClassName: "longhorn-uncritical",
+        resources: { requests: { storage: "10Gi" } },
+      },
+    },
+    { ...opts, dependsOn: [ns] }
+  );
+
   const image = args.image ?? IMAGE;
   const restricted = {
     allowPrivilegeEscalation: false,
@@ -140,11 +160,14 @@ export function createRenovate(args: RenovateArgs, opts?: pulumi.ResourceOptions
                 securityContext: {
                   runAsNonRoot: true,
                   runAsUser: IMAGE_UID,
+                  // The cache volume is writable for the image's user.
+                  fsGroup: IMAGE_UID,
                   seccompProfile: { type: "RuntimeDefault" },
                 },
                 volumes: [
                   { name: "token", emptyDir: { medium: "Memory", sizeLimit: "1Mi" } },
                   { name: "scripts", configMap: { name: "renovate-scripts", defaultMode: 0o444 } },
+                  { name: "cache", persistentVolumeClaim: { claimName: "renovate-cache" } },
                 ],
                 initContainers: [
                   {
@@ -192,6 +215,7 @@ export function createRenovate(args: RenovateArgs, opts?: pulumi.ResourceOptions
                     volumeMounts: [
                       { name: "token", mountPath: TOKEN_DIR, readOnly: true },
                       { name: "scripts", mountPath: CONFIG_DIR, readOnly: true },
+                      { name: "cache", mountPath: BASE_DIR },
                     ],
                     // Root filesystem stays writable: Renovate and containerbase write caches
                     // and tools below HOME and /tmp. Not required by the restricted profile.

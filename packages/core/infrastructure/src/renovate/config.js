@@ -6,4 +6,10 @@ const fs = require("node:fs");
 
 const tokenFile = process.env.RENOVATE_TOKEN_FILE ?? "/run/renovate-token/token";
 
-module.exports = { token: fs.readFileSync(tokenFile, "utf8").trim() };
+module.exports = {
+  token: fs.readFileSync(tokenFile, "utf8").trim(),
+  // Keep each repository's extraction and branch state between runs (in baseDir, on the cache
+  // volume), so unchanged repositories are not processed from scratch every 30 minutes.
+  // https://docs.renovatebot.com/self-hosted-configuration/#repositorycache
+  repositoryCache: "enabled",
+};
