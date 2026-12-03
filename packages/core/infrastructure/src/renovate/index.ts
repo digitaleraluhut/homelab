@@ -33,7 +33,7 @@ const APP_USERNAME = "digitaleraluhut-renovate[bot]";
 // One image for both containers: the init container needs only Node, which this image has.
 // renovate: image
 const IMAGE =
-  "renovate/renovate:41.173.1@sha256:e998e1218fe572e23278d8808186a310784f7cb2ac8055307183ffc51d3a59e5";
+  "renovate/renovate:45.14.1@sha256:31c4c39e707401b3ae8ac0e895040f551bb986c142221de2c472f891a95ce7a7";
 // The image's own non-root user (containerbase `ubuntu`); its HOME belongs to it.
 const IMAGE_UID = 12021;
 const TOKEN_DIR = "/run/renovate-token";
