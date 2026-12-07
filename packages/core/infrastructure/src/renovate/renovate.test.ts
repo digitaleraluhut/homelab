@@ -166,7 +166,11 @@ describe("persistent cache", () => {
     const claim = byType("kubernetes:core/v1:PersistentVolumeClaim");
     expect(claim?.inputs).toMatchObject({
       metadata: { name: "renovate-cache", namespace: "renovate" },
-      spec: { accessModes: ["ReadWriteOnce"], storageClassName: "longhorn-uncritical" },
+      spec: {
+        accessModes: ["ReadWriteOnce"],
+        storageClassName: "longhorn-uncritical",
+        resources: { requests: { storage: "20Gi" } },
+      },
     });
     const vol = podSpec().volumes?.find((v) => (v as { name: string }).name === "cache") as {
       persistentVolumeClaim: { claimName: string };
@@ -186,5 +190,26 @@ describe("persistent cache", () => {
     expect((cm?.inputs.data as Record<string, string>)["config.js"]).toContain(
       'repositoryCache: "enabled"'
     );
+  });
+});
+
+describe("cache pruning", () => {
+  const prune = () =>
+    podSpec().initContainers?.find((c) => c.name === "prune-cache") as
+      | (Container & { command?: string[] })
+      | undefined;
+
+  it("runs before the token is minted, on the cache volume", () => {
+    expect(podSpec().initContainers?.[0]?.name).toBe("prune-cache");
+    expect(prune()?.volumeMounts).toEqual([{ name: "cache", mountPath: "/tmp/renovate" }]);
+  });
+
+  it("clears the cache above 80% space or inodes, nothing else", async () => {
+    const { PRUNE_CACHE } = await import("./index");
+    expect(prune()?.command).toEqual(["sh", "-c", PRUNE_CACHE]);
+    expect(PRUNE_CACHE).toContain("d=/tmp/renovate");
+    expect(PRUNE_CACHE).toContain("df -Pi");
+    expect(PRUNE_CACHE).toContain('-ge 80 ] || [ "${inodes:-0}" -ge 80');
+    expect(PRUNE_CACHE).toContain('find "$d" -mindepth 1 -delete');
   });
 });

@@ -43,6 +43,15 @@ const CONFIG_DIR = "/etc/renovate";
 // manager caches and tools it installs. Kept on a volume so a run starts warm: without it every run
 // cloned, looked up and installed everything again (homelab took about 15 minutes per run, 2026-11-29).
 const BASE_DIR = "/tmp/renovate";
+// Clears the cache when its filesystem is above 80% in space or inodes (df -P / df -Pi, column 5).
+export const PRUNE_CACHE = [
+  "set -eu",
+  `d=${BASE_DIR}`,
+  `use=$(df -P "$d" | awk 'NR==2 {gsub("%", "", $5); print $5}')`,
+  `inodes=$(df -Pi "$d" | awk 'NR==2 {gsub("%", "", $5); print $5}')`,
+  'echo "renovate cache: ${use}% space, ${inodes}% inodes"',
+  'if [ "${use:-0}" -ge 80 ] || [ "${inodes:-0}" -ge 80 ]; then echo "clearing the cache"; find "$d" -mindepth 1 -delete; fi',
+].join("\n");
 const readScript = (file: string) => fs.readFileSync(path.join(__dirname, file), "utf8");
 
 export interface RenovateArgs {
@@ -128,7 +137,7 @@ export function createRenovate(args: RenovateArgs, opts?: pulumi.ResourceOptions
       spec: {
         accessModes: ["ReadWriteOnce"],
         storageClassName: "longhorn-uncritical",
-        resources: { requests: { storage: "10Gi" } },
+        resources: { requests: { storage: "20Gi" } },
       },
     },
     { ...opts, dependsOn: [ns] }
@@ -170,6 +179,20 @@ export function createRenovate(args: RenovateArgs, opts?: pulumi.ResourceOptions
                   { name: "cache", persistentVolumeClaim: { claimName: "renovate-cache" } },
                 ],
                 initContainers: [
+                  {
+                    // The cache grows without bound (clones, package caches, tools); on 2026-12-03 it
+                    // ran full and every run failed with ENOSPC for four days. Clear it before a run
+                    // when space or inodes are above 80%: the next run is slow once, never stuck.
+                    name: "prune-cache",
+                    image,
+                    command: ["sh", "-c", PRUNE_CACHE],
+                    volumeMounts: [{ name: "cache", mountPath: BASE_DIR }],
+                    securityContext: { ...restricted, readOnlyRootFilesystem: true },
+                    resources: {
+                      requests: { cpu: "10m", memory: "32Mi" },
+                      limits: { memory: "128Mi" },
+                    },
+                  },
                   {
                     name: "mint-token",
                     image,
