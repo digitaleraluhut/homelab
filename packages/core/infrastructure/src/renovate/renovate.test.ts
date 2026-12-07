@@ -116,7 +116,7 @@ describe("renovate CronJob: GitHub App token", () => {
 
   it("pins one Renovate image by digest for both containers", () => {
     const image = renovate()?.image;
-    expect(image).toMatch(/^renovate\/renovate:41\.\d+\.\d+@sha256:[0-9a-f]{64}$/);
+    expect(image).toMatch(/^renovate\/renovate:45\.\d+\.\d+@sha256:[0-9a-f]{64}$/);
     expect(initContainer()?.image).toBe(image);
   });
 });
