@@ -16,6 +16,16 @@
         aioperator_claude_bin: "{{ out }}/claude"
         aioperator_remote_session_file: "{{ out }}/session-id"
 
+    # Every write below must stay in the scratch directory: a run where the overrides did not take
+    # effect (vars_files outrank play vars) replaced the real ~/.local/bin/claude (2026-12-11).
+    - name: Refuse to run unless every path points into the scratch directory
+      ansible.builtin.assert:
+        that:
+          - aioperator_claude_bin is search('^' ~ out ~ '/')
+          - aioperator_remote_session_file is search('^' ~ out ~ '/')
+          - out is search('claude-remote-test$')
+        fail_msg: the test would write outside {{ out }}; stopping before any change
+
     - name: Create the scratch directory
       ansible.builtin.file:
         path: "{{ out }}"
