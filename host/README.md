@@ -27,14 +27,20 @@ group).
 | Role | Manages |
 |---|---|
 | `runner` | ansible-core, git, the runner script, service and timer |
-| `aioperator` | user `aioperator`, its sudo whitelist (validated with `visudo`), `claude-remote.service`, workspace instructions (`AGENTS.md`, `CLAUDE.md` link), agent skills (skills-coding checkout linked; this repo's `skills/` copied from main), Claude Code managed settings `/etc/claude-code/managed-settings.json` (operator permissions), GitHub access via an org GitHub App (token helper, `gh` wrapper, `~/.gitconfig`) |
+| `aioperator` | user `aioperator`, its sudo whitelist (validated with `visudo`), `claude-remote.service` and `claude-remote-new.service`, workspace instructions (`AGENTS.md`, `CLAUDE.md` link), agent skills (skills-coding checkout linked; this repo's `skills/` copied from main), Claude Code managed settings `/etc/claude-code/managed-settings.json` (operator permissions), GitHub access via an org GitHub App (token helper, `gh` wrapper, `~/.gitconfig`) |
 | `sysctl` | kernel settings in `/etc/sysctl.d/60-homelab.conf` (inotify limits for a Kubernetes node), applied with `sysctl --load` on change |
 | `k3s_kubectl` | `/etc/profile.d/k3s-kubectl.sh`: `K3S_CONFIG_FILE=/dev/null` for non-root users, so `kubectl` (the k3s binary) stops warning about the root-only `/etc/rancher/k3s/config.yaml` |
 | `walle` | the apprentice agent WALL-E: system user `walle` (no login, no sudo), shared tree `/srv/walle` (`app`, `repos`, `inbox` written only by the operator; `work`, `outbox` by WALL-E; group `walle` includes the operator), `walle.service` (host program from `/srv/walle/app`, network only to localhost, read-only system), `walle-review.path`/`.service` (a pending request starts the operator's headless review), `walle-mirrors.timer` (hourly, as the operator: mirrors in `/srv/walle/repos`, always on), `walle-fetch.service` (GET-only web access for WALL-E on 127.0.0.1: any public HTTPS host, no internal addresses, URLs screened for the kube token and credential-shaped strings, every URL logged; plus `GET /digest?image=<registry>/<repo>:<tag>` for ghcr.io and docker.io, which fetches the anonymous pull token itself and returns only the image digest), `walle-kube.service` (`kubectl proxy` as user `walle-kube` on a unix socket of group `walle`, read-only; the only holder of WALL-E's kube token, as a systemd credential) and `walle-kube-bridge.service` (serves that socket on 127.0.0.1 to user `walle` only; WALL-E's kubeconfig has no token). `walle.service` and the review trigger are installed but switched off until `walle_enabled` / `walle_review_enabled` |
 | `localai` | model sync (`localai-model-sync`, catalog `models/catalog.yaml` of local-ai: downloads missing files, verifies sha256, never deletes; after each ref change and daily), system user `localai` (home `/srv/localai`, GPU groups, subuid range, linger), pinned `local-ai` checkout, presets synced to `~/.config/llama-cpp`, unit templates and drop-ins, service instances, lab slot `llama-server@lab` (preset `lab/lab.ini`, port 8095, not started by default) |
 | `timeshift` | excludes in `/etc/timeshift/timeshift.json` for data that is only pulled (models, container images, caches, git checkouts, the operator home). Snapshots land on the same disk; adds missing entries only, the owner's own entries and settings stay |
 
-`claude-remote.service` reattaches to the last session on start (`--continue`, with a new session only when there is none to continue) and is never restarted by Ansible (that would end the
+Remote Control runs twice, because a folder can be served by one instance only (owner, 2026-12-11):
+`claude-remote.service` serves the operator's own session in `~/projects/digitaleraluhut`, resumed by
+id (`--session-id`, which also brings back a session the CLI archived after a network outage; the id
+is in `~/.config/aioperator/remote-session-id`, written by the operator, not in this repo; without it
+a new session starts). `claude-remote-new.service` serves `~/projects/privat` for new sessions,
+several at a time. Both restart always (`Restart=always`: the CLI exits 0 when it gives up after
+about 10 minutes without network). `claude-remote.service` is never restarted by Ansible (that would end the
 operator's session); unit changes take effect at the next manual restart or
 reboot. Not managed: `~aioperator/.kube/config` and `/etc/homelab/walle/kubeconfig`
 (hold tokens; installed from the Pulumi outputs `operatorKubeconfig` and `walleKubeconfig`) and the operator's working checkouts.

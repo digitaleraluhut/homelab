@@ -146,3 +146,27 @@ aioperator_node_owner: root
 aioperator_node_link_dir: "{{ aioperator_home }}/.local/bin"
 aioperator_node_url: >-
   https://nodejs.org/dist/v{{ aioperator_node_version }}/node-v{{ aioperator_node_version }}-linux-x64.tar.xz
+
+# Remote Control (claude.ai/code). A folder can be served by one `claude remote-control` only,
+# so the operator's single session and the instance for new sessions use separate folders
+# (owner, 2026-12-11).
+aioperator_claude_bin: "{{ aioperator_home }}/.local/bin/claude"
+# claude-remote.service: the operator's one session, resumed by id (`--session-id` brings it back
+# even when it was archived). The id is kept out of this public repo: the operator writes it to
+# this file; without it the service starts a new session.
+aioperator_remote_operator_name: flinker-digitaleraluhut
+aioperator_remote_operator_dir: "{{ aioperator_home }}/projects/digitaleraluhut"
+aioperator_remote_session_file: "{{ aioperator_home }}/.config/aioperator/remote-session-id"
+# claude-remote-new.service: the owner starts new sessions here, several at a time. Not inside
+# the operator's folder.
+aioperator_remote_new_name: flinker-privat
+aioperator_remote_new_dir: "{{ aioperator_home }}/projects/privat"
+aioperator_remote_units:
+  - unit: claude-remote.service
+    description: Claude Code Remote Control (the operator's session)
+    dir: "{{ aioperator_remote_operator_dir }}"
+    exec: /usr/local/lib/aioperator/claude-remote-start
+  - unit: claude-remote-new.service
+    description: Claude Code Remote Control (new sessions)
+    dir: "{{ aioperator_remote_new_dir }}"
+    exec: "{{ aioperator_claude_bin }} remote-control --name {{ aioperator_remote_new_name }}"

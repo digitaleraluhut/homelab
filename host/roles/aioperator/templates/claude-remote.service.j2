@@ -1,21 +1,23 @@
 # {{ ansible_managed }}
 [Unit]
-Description=Claude Code Remote Control
+Description={{ item.description }}
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 User={{ aioperator_user }}
-WorkingDirectory={{ aioperator_home }}/projects/digitaleraluhut
+WorkingDirectory={{ item.dir }}
 Environment=PATH={{ aioperator_home }}/.local/bin:/usr/local/bin:/usr/bin:/bin
 # Read-only cluster access (homelab operatorKubeconfig); without it the k3s
 # kubectl wrapper falls back to /etc/rancher/k3s/k3s.yaml.
 Environment=KUBECONFIG={{ aioperator_home }}/.kube/config
 # kubectl is the k3s binary; without this it warns about the root-only server config.
 Environment=K3S_CONFIG_FILE=/dev/null
-ExecStart=/usr/local/lib/aioperator/claude-remote-start
-Restart=on-failure
-RestartSec=10
+ExecStart={{ item.exec }}
+# always, not on-failure: Remote Control exits 0 when it gives up after a network outage, and a
+# single session exits when it is complete.
+Restart=always
+RestartSec=30
 
 [Install]
 WantedBy=multi-user.target

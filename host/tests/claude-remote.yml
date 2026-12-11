@@ -1,0 +1,83 @@
+---
+# CI check: render the Remote Control units and start script; run the script against a fake
+# `claude` to check it resumes the recorded session and falls back to a new one.
+# Run: ansible-playbook tests/claude-remote.yml
+- name: Remote Control units and start script
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../roles/aioperator/defaults/main.yml
+  vars:
+    out: "{{ lookup('env', 'RUNNER_TEMP') | default('/tmp', true) }}/claude-remote-test"
+  tasks:
+    - name: Point the role at the scratch directory (set_fact outranks vars_files)
+      ansible.builtin.set_fact:
+        aioperator_claude_bin: "{{ out }}/claude"
+        aioperator_remote_session_file: "{{ out }}/session-id"
+
+    - name: Create the scratch directory
+      ansible.builtin.file:
+        path: "{{ out }}"
+        state: directory
+        mode: "0755"
+
+    - name: Install a fake claude that prints its arguments
+      ansible.builtin.copy:
+        dest: "{{ aioperator_claude_bin }}"
+        content: "#!/bin/sh\necho \"$*\"\n"
+        mode: "0755"
+
+    - name: Render the start script
+      ansible.builtin.template:
+        src: ../roles/aioperator/templates/claude-remote-start.sh.j2
+        dest: "{{ out }}/claude-remote-start"
+        mode: "0755"
+
+    - name: Render the units
+      ansible.builtin.template:
+        src: ../roles/aioperator/templates/claude-remote.service.j2
+        dest: "{{ out }}/{{ item.unit }}"
+        mode: "0644"
+      loop: "{{ aioperator_remote_units }}"
+
+    - name: Start without a recorded session
+      ansible.builtin.file:
+        path: "{{ aioperator_remote_session_file }}"
+        state: absent
+
+    - name: Run the start script without a session id
+      ansible.builtin.command: "{{ out }}/claude-remote-start"
+      register: fresh
+      changed_when: false
+
+    - name: Record a session id
+      ansible.builtin.copy:
+        dest: "{{ aioperator_remote_session_file }}"
+        content: "session_TEST123\n"
+        mode: "0600"
+
+    - name: Run the start script with a session id
+      ansible.builtin.command: "{{ out }}/claude-remote-start"
+      register: resumed
+      changed_when: false
+
+    - name: Read the units
+      ansible.builtin.slurp:
+        src: "{{ out }}/{{ item.unit }}"
+      loop: "{{ aioperator_remote_units }}"
+      register: units
+
+    - name: Check behaviour
+      vars:
+        texts: "{{ units.results | map(attribute='content') | map('b64decode') | list }}"
+      ansible.builtin.assert:
+        that:
+          - fresh.stdout == "remote-control --name flinker-digitaleraluhut"
+          - "'no session id' in fresh.stderr"
+          - resumed.stdout == "remote-control --name flinker-digitaleraluhut --session-id session_TEST123"
+          - texts | select('search', '(?m)^Restart=always$') | list | length == 2
+          - "'WorkingDirectory=/home/aioperator/projects/digitaleraluhut\n' in texts[0]"
+          - "'WorkingDirectory=/home/aioperator/projects/privat\n' in texts[1]"
+          - "'remote-control --name flinker-privat\n' in texts[1]"
+          - "'--continue' not in texts[1]"
