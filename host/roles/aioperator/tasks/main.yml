@@ -113,7 +113,7 @@
     group: root
     mode: "0755"
 
-- name: Install the Remote Control start script (reattaches to the last session)
+- name: Install the Remote Control start script (resumes the operator's session by id)
   ansible.builtin.template:
     src: claude-remote-start.sh.j2
     dest: /usr/local/lib/aioperator/claude-remote-start
@@ -121,26 +121,43 @@
     group: root
     mode: "0755"
 
+- name: Create the Remote Control folders and the directory for the session id
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ aioperator_user }}"
+    group: "{{ aioperator_user }}"
+    mode: "0700"
+  loop:
+    - "{{ aioperator_remote_new_dir }}"
+    - "{{ aioperator_remote_session_file | dirname }}"
+
 # No restart handler on purpose: restarting claude-remote ends the operator's
 # own session. Unit changes take effect at the next restart by the owner or a
 # reboot.
-- name: Install the Claude Code remote-control service
+- name: Install the Claude Code remote-control services
   ansible.builtin.template:
     src: claude-remote.service.j2
-    dest: /etc/systemd/system/claude-remote.service
+    dest: "/etc/systemd/system/{{ item.unit }}"
     owner: root
     group: root
     mode: "0644"
+  loop: "{{ aioperator_remote_units }}"
+  loop_control:
+    label: "{{ item.unit }}"
   notify: Reload systemd
 
-- name: Flush handlers before enabling the service
+- name: Flush handlers before enabling the services
   ansible.builtin.meta: flush_handlers
 
-- name: Enable the Claude Code remote-control service
+- name: Enable the Claude Code remote-control services
   ansible.builtin.systemd_service:
-    name: claude-remote.service
+    name: "{{ item.unit }}"
     enabled: true
     state: started
+  loop: "{{ aioperator_remote_units }}"
+  loop_control:
+    label: "{{ item.unit }}"
 
 - name: Install gitleaks and activate the repositories' hooks
   ansible.builtin.include_tasks: git-hooks.yml

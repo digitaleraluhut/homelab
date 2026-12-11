@@ -1,17 +1,16 @@
 #!/bin/sh
 # {{ ansible_managed }}
-# Start Remote Control and reattach to the last session, so a restart keeps the
-# operator's conversation. `--continue` exits right away with an error when no
-# session was recorded here in the last ~4 hours (e.g. after a longer downtime);
-# only then start a new session. A later failure of a reattached session is
-# passed to systemd, which restarts this script and reattaches again.
-CLAUDE={{ aioperator_home }}/.local/bin/claude
-NAME=flinker-digitaleraluhut
-started=$(date +%s)
-"$CLAUDE" remote-control --name "$NAME" --continue
-rc=$?
-if [ "$rc" -ne 0 ] && [ $(( $(date +%s) - started )) -lt 30 ]; then
-  echo "claude-remote-start: nothing to continue (exit $rc), starting a new session" >&2
-  exec "$CLAUDE" remote-control --name "$NAME"
-fi
-exit "$rc"
+# Start Remote Control on the operator's own session. `--session-id` resumes it even after the
+# CLI archived it (it gives up after ~10 minutes without network, archives the session, deletes
+# the pointer `--continue` relies on and exits 0). The id comes from a file the operator writes,
+# not from the repository; without it a new session starts, and the operator records its id.
+CLAUDE={{ aioperator_claude_bin }}
+NAME={{ aioperator_remote_operator_name }}
+ID_FILE={{ aioperator_remote_session_file }}
+id=$(tr -d '[:space:]' < "$ID_FILE" 2>/dev/null)
+case "$id" in
+  session_*)
+    exec "$CLAUDE" remote-control --name "$NAME" --session-id "$id" ;;
+esac
+echo "claude-remote-start: no session id in $ID_FILE, starting a new session" >&2
+exec "$CLAUDE" remote-control --name "$NAME"
