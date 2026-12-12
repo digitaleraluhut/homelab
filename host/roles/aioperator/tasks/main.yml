@@ -68,6 +68,9 @@
     group: "{{ aioperator_user }}"
     mode: "0755"
 
+- name: Install the GitHub CLI
+  ansible.builtin.include_tasks: github-cli.yml
+
 - name: Install the gh wrapper that uses the App token
   ansible.builtin.template:
     src: gh-wrapper.sh.j2
