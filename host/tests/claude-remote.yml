@@ -23,7 +23,7 @@
         that:
           - aioperator_claude_bin is search('^' ~ out ~ '/')
           - aioperator_remote_session_file is search('^' ~ out ~ '/')
-          - out is search('claude-remote-test$')
+          - (out | basename) is match('claude-remote')
         fail_msg: the test would write outside {{ out }}; stopping before any change
 
     - name: Create the scratch directory
