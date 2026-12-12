@@ -19,3 +19,5 @@
       tags: [walle]
     - role: timeshift
       tags: [timeshift]
+    - role: rex
+      tags: [rex]

@@ -1,0 +1,90 @@
+---
+- name: Install the Rex archive key
+  ansible.builtin.get_url:
+    url: "{{ rex_repo }}/keys/rex-archive-keyring.gpg"
+    dest: /usr/share/keyrings/rex-archive-keyring.gpg
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Add the Rex apt repository
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/rex.sources
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      Types: deb
+      URIs: {{ rex_repo }}/apt
+      Suites: {{ rex_channel }}
+      Components: main
+      Architectures: amd64
+      Signed-By: /usr/share/keyrings/rex-archive-keyring.gpg
+
+# Debian and Ubuntu ship an unrelated package named rex; take it only from this repository.
+- name: Pin the rex package to its repository
+  ansible.builtin.copy:
+    dest: /etc/apt/preferences.d/rex
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      Package: rex
+      Pin: origin pkgs.superlogical.com
+      Pin-Priority: 1001
+
+      Package: rex
+      Pin: release *
+      Pin-Priority: -1
+
+# The repository keeps only the newest version, so it is not pinned here; the host's regular
+# apt upgrades update it. Sessions survive a restart of the login server.
+- name: Install Rex
+  ansible.builtin.apt:
+    name: rex
+    state: present
+    update_cache: true
+
+- name: Look up the account by UID
+  ansible.builtin.getent:
+    database: passwd
+
+- name: Remember the account name
+  ansible.builtin.set_fact:
+    rex_account: >-
+      {{ getent_passwd | dict2items
+         | selectattr('value.1', 'equalto', rex_account_uid | string)
+         | map(attribute='key') | first }}
+
+- name: Configure who may use which account
+  ansible.builtin.template:
+    src: accounts.jsonc.j2
+    dest: /etc/rex/accounts.jsonc
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload the Rex login server
+
+- name: Create the login server drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/rex-login-server.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Listen on the tailnet
+  ansible.builtin.template:
+    src: login-server.conf.j2
+    dest: /etc/systemd/system/rex-login-server.service.d/tailnet.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart the Rex login server
+
+- name: Enable the Rex login server
+  ansible.builtin.systemd_service:
+    name: rex-login-server.service
+    enabled: true
+    state: started
+    daemon_reload: true

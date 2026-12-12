@@ -1,0 +1,49 @@
+---
+# CI check: render the Rex accounts file and login-server drop-in with the role defaults.
+# Run: ansible-playbook tests/rex.yml
+- name: Rex login server configuration
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../roles/rex/defaults/main.yml
+  vars:
+    out: "{{ lookup('env', 'RUNNER_TEMP') | default('/tmp', true) }}/rex"
+    rex_account: someone   # looked up by UID on the host
+  tasks:
+    - name: Refuse to run unless the scratch directory is a rex test directory
+      ansible.builtin.assert:
+        that: (out | basename) is match('rex')
+
+    - name: Create the scratch directory
+      ansible.builtin.file:
+        path: "{{ out }}"
+        state: directory
+        mode: "0755"
+
+    - name: Render the files
+      ansible.builtin.template:
+        src: "../roles/rex/templates/{{ item }}.j2"
+        dest: "{{ out }}/{{ item }}"
+        mode: "0644"
+      loop: [accounts.jsonc, login-server.conf]
+
+    - name: Read the files
+      ansible.builtin.slurp:
+        src: "{{ out }}/{{ item }}"
+      loop: [accounts.jsonc, login-server.conf]
+      register: files
+
+    - name: Check them
+      vars:
+        accounts_text: "{{ files.results[0].content | b64decode }}"
+        accounts: "{{ accounts_text | regex_replace('(?m)^\\s*//.*$', '') | from_json }}"
+        unit: "{{ files.results[1].content | b64decode }}"
+      ansible.builtin.assert:
+        that:
+          - accounts.version == 1
+          - accounts.accounts.someone.principals == ['tailscale:*']
+          - accounts.accounts | length == 1
+          - "'--extra-listen tailnet://:7297' in unit"
+          - "'--allow-anonymous' not in unit"
+          - unit is search('(?m)^ExecStart=$')
