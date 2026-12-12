@@ -1,0 +1,27 @@
+---
+# GitHub CLI from its own apt repository (the gh wrapper runs /usr/bin/gh). The archive key is
+# fetched on every run and replaced when GitHub rotates it: an expired key (2026-09) made every
+# `apt update` on this host fail until it was replaced.
+- name: Install the GitHub CLI archive key (refreshed on rotation)
+  ansible.builtin.get_url:
+    url: https://cli.github.com/packages/githubcli-archive-keyring.gpg
+    dest: /etc/apt/keyrings/githubcli-archive-keyring.gpg
+    force: true
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Add the GitHub CLI apt repository
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/github-cli.list
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      deb [arch=amd64 signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main
+
+- name: Install the GitHub CLI
+  ansible.builtin.apt:
+    name: gh
+    state: present
+    update_cache: true
