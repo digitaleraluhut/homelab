@@ -29,7 +29,7 @@
             "count_daily" : "5",
             "snapshot_size" : "60534399635",
             "exclude" : [
-              "/home/jaegle/**",
+              "/home/owner/**",
               "/root/**",
               "/srv/localai/models/**"
             ],
@@ -71,7 +71,7 @@
       ansible.builtin.assert:
         that:
           - timeshift_excludes | difference(test_settings.exclude) | length == 0
-          - "'/home/jaegle/**' in test_settings.exclude"
+          - "'/home/owner/**' in test_settings.exclude"
           - "'/root/**' in test_settings.exclude"
           - test_settings.exclude | length == (test_settings.exclude | unique | length)
           - test_settings.snapshot_size == '60534399635'
