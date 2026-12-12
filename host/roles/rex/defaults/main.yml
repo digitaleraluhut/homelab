@@ -1,0 +1,14 @@
+---
+# Rex (superlogical.com/rex): terminal server with native clients (Mac, iOS, Windows).
+# Login-server mode: a root service identifies each caller by its Tailscale login and runs that
+# caller's terminals as a local account, in a PAM login session. flinker is a tagged tailnet node,
+# so the personal-server mode (owner-only) would admit nobody (verified 2026-12-12).
+rex_repo: https://pkgs.superlogical.com/rex
+rex_channel: stable
+# Tailnet port; plain HTTP inside the WireGuard tunnel. Not exposed anywhere else, no SSH.
+rex_tailnet_port: 7297
+# The account terminals run as: the host's first regular user, looked up by UID at apply time,
+# so no user name is kept in this repository. Callers allowed to use it: "tailscale:*" is any
+# person on the tailnet; tagged devices (cluster nodes, CI runners, this host) never match.
+rex_account_uid: 1000
+rex_principals: ["tailscale:*"]

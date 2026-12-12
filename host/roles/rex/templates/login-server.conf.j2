@@ -1,0 +1,9 @@
+# {{ ansible_managed }}
+# Also listen on this host's tailnet addresses; callers are identified by the host's tailscaled.
+[Unit]
+After=tailscaled.service
+Wants=tailscaled.service
+
+[Service]
+ExecStart=
+ExecStart=/usr/bin/rex login-server --listen unix:///run/rex/login-server.sock --accounts /etc/rex/accounts.jsonc --runtime-root /run/rex --log-format text --pam-service rex-login-server --extra-listen tailnet://:{{ rex_tailnet_port }}

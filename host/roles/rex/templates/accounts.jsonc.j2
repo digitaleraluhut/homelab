@@ -1,0 +1,3 @@
+// {{ ansible_managed }}
+// Who may use which account; reloaded on change (SIGHUP).
+{{ {'version': 1, 'accounts': {rex_account: {'principals': rex_principals}}} | to_nice_json(indent=2) }}

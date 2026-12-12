@@ -1,0 +1,12 @@
+---
+- name: Restart the Rex login server
+  ansible.builtin.systemd_service:
+    name: rex-login-server.service
+    state: restarted
+    daemon_reload: true
+
+# Applies an edited accounts file without dropping connections.
+- name: Reload the Rex login server
+  ansible.builtin.systemd_service:
+    name: rex-login-server.service
+    state: reloaded
