@@ -8,6 +8,17 @@
     groups: "{{ aioperator_groups }}"
     append: true
 
+- name: Assign the operator a subordinate UID/GID range for rootless containers
+  ansible.builtin.lineinfile:
+    path: "{{ item }}"
+    regexp: "^{{ aioperator_user }}:"
+    line: "{{ aioperator_user }}:{{ aioperator_subid_start }}:{{ aioperator_subid_count }}"
+    create: true
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [/etc/subuid, /etc/subgid]
+
 - name: Keep the operator home private
   ansible.builtin.file:
     path: "{{ aioperator_home }}"

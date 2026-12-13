@@ -3,6 +3,11 @@ aioperator_user: aioperator
 aioperator_home: /home/aioperator
 aioperator_groups: [adm, users, systemd-journal, localai]  # localai: read /srv/localai, write lab/
 aioperator_localai_user: localai
+# Subordinate UID/GID range for the operator's rootless containers (throwaway distroboxes for
+# experiments, e.g. a llama.cpp build with GPU access). Must not overlap the other ranges in
+# /etc/subuid (100000 owner, 231072 leftover, 300000 localai).
+aioperator_subid_start: 400000
+aioperator_subid_count: 65536
 
 # Sudo whitelist, grouped into command aliases. A command without arguments
 # would allow ANY arguments; "" allows none.
