@@ -1,8 +1,8 @@
 #!/bin/bash
 # Load the resident models into a running llama.cpp router (port $1).
 # Usage: localai-load-models <port> <model>...
-# The router runs with --no-models-autoload, so this list (role variable
-# localai_resident_models) decides what is in GPU memory after a start.
+# The router loads other models on demand and evicts (--models-max); this
+# list (role variable localai_resident_models) is the default after a start.
 set -u
 port=$1; shift
 base="http://127.0.0.1:${port}"

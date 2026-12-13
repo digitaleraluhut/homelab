@@ -38,17 +38,18 @@ localai_lab_dir: "{{ localai_home }}/lab"
 localai_lab_instance: llama-server@lab.service
 localai_lab_port: 8095
 
-# The model router. Autoload is off: the models listed in
-# localai_resident_models are loaded after every router start, all others
-# only on an explicit request (POST /models/load). Names are the preset
-# section names in the local-ai configs. Several entries are fine; mind the
-# shared unified memory (about 109 GiB for everything on the host).
+# The model router. One model in GPU memory at a time (owner, 2026-12-13):
+# a request for another model loads it on demand and evicts the loaded one
+# (~40-60 s per swap). localai_resident_models is the default, loaded after
+# every router start; names are the preset section names in the local-ai
+# configs. More than one entry needs localai_router_models_max raised, and
+# memory is shared with the cluster (about 109 GiB for everything).
 localai_router_instance: llama-server@router.service
 localai_router_port: 8080
 localai_resident_unit: llama-router-resident.service
+localai_router_models_max: 1
 localai_resident_models:
-  - qwen3.6-35b-a3b
-  - bge-m3
+  - bienenelfe-1.1
 
 # Model sync: downloads missing entries of models/catalog.yaml (local-ai) into
 # localai_home/models, verifies sha256, never deletes. Runs after a checkout
