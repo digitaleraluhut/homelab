@@ -179,6 +179,7 @@
       # Managed by Ansible (digitaleraluhut/homelab host/), do not edit.
       [Service]
       Environment=LLAMA_ARG_MODELS_MAX={{ localai_router_models_max }}
+      Environment=LLAMA_SERVER_PORT={{ localai_router_port }}
   notify: Restart local-ai services
 
 - name: Remove the old no-autoload drop-in
