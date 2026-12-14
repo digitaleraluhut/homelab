@@ -302,7 +302,7 @@ export function setupObservability(args: ObservabilityArgs) {
                   job_name: `llama-cpp-${model.replace(/[^a-z0-9-]/gi, "-")}`,
                   static_configs: [{ targets: [LLAMA_CPP_HOST], labels: { model } }],
                   metrics_path: "/metrics",
-                  params: { model: [model] },
+                  params: { model: [model], autoload: ["false"] },
                   scrape_interval: "30s",
                 })),
               ]),
