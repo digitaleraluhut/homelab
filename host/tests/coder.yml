@@ -1,0 +1,52 @@
+---
+# CI check: render the coder account's configuration with sample router models.
+# Run: ansible-playbook tests/coder.yml
+- name: Coder account configuration
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../roles/coder/defaults/main.yml
+  vars:
+    out: "{{ lookup('env', 'RUNNER_TEMP') | default('/tmp', true) }}/coder"
+    coder_models: [bienenelfe-1.1, qwen4-35b-a3b]
+  tasks:
+    - name: Refuse to run unless the scratch directory is a coder test directory
+      ansible.builtin.assert:
+        that: (out | basename) is match('coder')
+
+    - name: Create the scratch directory
+      ansible.builtin.file:
+        path: "{{ out }}"
+        state: directory
+        mode: "0755"
+
+    - name: Render the templates
+      ansible.builtin.template:
+        src: "../roles/coder/templates/{{ item }}.j2"
+        dest: "{{ out }}/{{ item }}"
+        mode: "0644"
+      loop: [opencode.json, pi-models.json, claude-settings.json, coder-egress.nft]
+
+    - name: Read them
+      ansible.builtin.slurp:
+        src: "{{ out }}/{{ item }}"
+      loop: [opencode.json, pi-models.json, claude-settings.json, coder-egress.nft]
+      register: files
+
+    - name: Check them
+      vars:
+        opencode: "{{ files.results[0].content | b64decode | from_json }}"
+        pi: "{{ files.results[1].content | b64decode | from_json }}"
+        claude: "{{ files.results[2].content | b64decode | from_json }}"
+        nft: "{{ files.results[3].content | b64decode }}"
+        oc_models: "{{ opencode.provider['local-ai'].models }}"
+      ansible.builtin.assert:
+        that:
+          - oc_models | length == 2
+          - oc_models['bienenelfe-1.1'].variants.fast.chat_template_kwargs.enable_thinking == false
+          - "oc_models['qwen4-35b-a3b'] == {'name': 'qwen4-35b-a3b'}"
+          - "pi.providers['local-ai'].models == [{'id': 'bienenelfe-1.1'}, {'id': 'qwen4-35b-a3b'}]"
+          - claude.env.DISABLE_AUTOUPDATER == '1'
+          - "'meta skuid 1100 tcp dport { 6443, 10250 } reject' in nft"
+          - "'flush ruleset' not in nft"

@@ -1,3 +1,5 @@
 // {{ ansible_managed }}
 // Who may use which account; reloaded on change (SIGHUP).
-{{ {'version': 1, 'accounts': {rex_account: {'principals': rex_principals}}} | to_nice_json(indent=2) }}
+{% set accounts = {rex_account: {'principals': rex_principals}} %}
+{% for a in rex_extra_accounts | default([]) %}{% set _ = accounts.update({a: {'principals': rex_principals}}) %}{% endfor %}
+{{ {'version': 1, 'accounts': accounts} | to_nice_json(indent=2) }}

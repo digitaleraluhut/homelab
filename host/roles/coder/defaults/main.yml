@@ -1,0 +1,67 @@
+---
+# Account for coding assistants, reached through Rex (owner, 2026-12-15): no sudo, no groups, no
+# Kubernetes, bounded memory and CPU, every command audited.
+coder_user: coder
+coder_uid: 1100
+coder_home: /home/{{ coder_user }}
+
+# Resource bounds of the user's slice; k3s and the LLM router share this host.
+coder_memory_max: 24G
+coder_cpu_quota: 800%
+coder_tasks_max: 4096
+
+# Ports and networks the account may not reach: k3s API, kubelet, cluster pods and services.
+coder_blocked_ports: [6443, 10250]
+coder_blocked_networks: [10.42.0.0/16, 10.43.0.0/16]
+
+coder_packages:
+  - git
+  - ripgrep
+  - jq
+  - gh
+  - build-essential
+  - python3
+  - python3-venv
+  - python3-pip
+  - pipx
+  - nftables
+  - auditd
+  - dbus-user-session
+  - gnome-keyring
+  - libsecret-tools
+  # Chrome for Testing (agent-browser) needs these system libraries.
+  - libnss3
+  - libatk1.0-0t64
+  - libatk-bridge2.0-0t64
+  - libcups2t64
+  - libdrm2
+  - libxkbcommon0
+  - libxcomposite1
+  - libxdamage1
+  - libxfixes3
+  - libxrandr2
+  - libgbm1
+  - libpango-1.0-0
+  - libcairo2
+  - libasound2t64
+  - libxshmfence1
+  - fonts-liberation
+
+# renovate: datasource=golang-version depName=go
+coder_go_version: 1.27.5
+coder_go_sha256: 174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
+
+# renovate: datasource=github-releases depName=gabrie30/ghorg
+coder_ghorg_version: 1.11.18
+coder_ghorg_sha256: 1fd5ff435f551485b1cf2ab8776d0468e5ef90170e1b56a287e12e28b2a23405
+
+# npm packages installed into the account's own prefix, pinned.
+coder_npm_packages:
+  - "@anthropic-ai/claude-code@2.1.347"
+  - "@opencode/cli@2.5.1"
+  - "@earendil-works/pi-coding-agent@1.10.0"
+  - "agent-browser@0.45.1"
+
+# The local-ai router; opencode and pi list its models (read at apply time).
+coder_llm_base_url: http://127.0.0.1:8080/v1
+coder_llm_exclude: [bge-m3]

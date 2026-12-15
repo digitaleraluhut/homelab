@@ -1,0 +1,15 @@
+{% set models = {} %}
+{% for m in coder_models %}{% set _ = models.update({m: {'name': m}}) %}{% endfor %}
+{% if 'bienenelfe-1.1' in models %}{% set _ = models.update({'bienenelfe-1.1': {
+  'name': 'bienenelfe-1.1',
+  'options': {'chat_template_kwargs': {'reasoning_effort': 'low'}},
+  'variants': {'fast': {'chat_template_kwargs': {'enable_thinking': false}}}}}) %}{% endif %}
+{{ {
+  '$schema': 'https://opencode.ai/config.json',
+  'model': 'local-ai/qwen4-35b-a3b',
+  'provider': {'local-ai': {
+    'npm': '@ai-sdk/openai-compatible',
+    'name': 'local-ai',
+    'options': {'baseURL': coder_llm_base_url},
+    'models': models}}
+} | to_nice_json }}

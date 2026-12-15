@@ -19,5 +19,7 @@
       tags: [walle]
     - role: timeshift
       tags: [timeshift]
+    - role: coder
+      tags: [coder]
     - role: rex
       tags: [rex]

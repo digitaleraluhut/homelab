@@ -1,0 +1,188 @@
+---
+- name: Create the coder account (no sudo, no groups)
+  ansible.builtin.user:
+    name: "{{ coder_user }}"
+    uid: "{{ coder_uid }}"
+    home: "{{ coder_home }}"
+    shell: /bin/bash
+    groups: []
+    create_home: true
+
+- name: Keep the coder home private
+  ansible.builtin.file:
+    path: "{{ coder_home }}"
+    state: directory
+    owner: "{{ coder_user }}"
+    group: "{{ coder_user }}"
+    mode: "0700"
+
+- name: Install packages for the assistants and their tools
+  ansible.builtin.apt:
+    name: "{{ coder_packages }}"
+    state: present
+    update_cache: true
+
+- name: Bound memory, CPU and tasks of the coder user's slice
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/user-{{ coder_uid }}.slice.d/50-limits.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # {{ ansible_managed }}
+      [Slice]
+      MemoryMax={{ coder_memory_max }}
+      CPUQuota={{ coder_cpu_quota }}
+      TasksMax={{ coder_tasks_max }}
+  notify: Reload systemd
+
+- name: Egress rules for the coder account (own table, nothing else touched)
+  ansible.builtin.template:
+    src: coder-egress.nft.j2
+    dest: /etc/coder-egress.nft
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Load the coder egress rules
+
+- name: Install the unit that loads the egress rules at boot
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/coder-egress.service
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # {{ ansible_managed }}
+      [Unit]
+      Description=Egress rules for the coder account
+      After=network-pre.target
+      [Service]
+      Type=oneshot
+      RemainAfterExit=true
+      ExecStart=/usr/sbin/nft -f /etc/coder-egress.nft
+      [Install]
+      WantedBy=multi-user.target
+  notify: Load the coder egress rules
+
+- name: Enable the egress rules
+  ansible.builtin.systemd_service:
+    name: coder-egress.service
+    enabled: true
+    daemon_reload: true
+
+- name: Audit every command the coder account runs
+  ansible.builtin.copy:
+    dest: /etc/audit/rules.d/60-coder.rules
+    owner: root
+    group: root
+    mode: "0640"
+    content: |
+      # {{ ansible_managed }}
+      -a always,exit -F arch=b64 -S execve -F uid={{ coder_uid }} -k coder
+  notify: Load the audit rules
+
+- name: Download Go (pinned version, verified checksum)
+  ansible.builtin.get_url:
+    url: https://go.dev/dl/go{{ coder_go_version }}.linux-amd64.tar.gz
+    dest: /usr/local/lib/go{{ coder_go_version }}.tar.gz
+    checksum: sha256:{{ coder_go_sha256 }}
+    mode: "0644"
+
+- name: Unpack Go
+  ansible.builtin.unarchive:
+    src: /usr/local/lib/go{{ coder_go_version }}.tar.gz
+    dest: /usr/local/lib
+    remote_src: true
+    creates: /usr/local/lib/go/bin/go
+  register: coder_go_unpacked
+
+- name: Put go and gofmt on the PATH
+  ansible.builtin.file:
+    src: /usr/local/lib/go/bin/{{ item }}
+    dest: /usr/local/bin/{{ item }}
+    state: link
+    force: true
+  loop: [go, gofmt]
+
+- name: Download ghorg (pinned version, verified checksum)
+  ansible.builtin.get_url:
+    url: https://github.com/gabrie30/ghorg/releases/download/v{{ coder_ghorg_version }}/ghorg_{{ coder_ghorg_version }}_Linux_x86_64.tar.gz
+    dest: /usr/local/lib/ghorg-{{ coder_ghorg_version }}.tar.gz
+    checksum: sha256:{{ coder_ghorg_sha256 }}
+    mode: "0644"
+
+- name: Unpack ghorg
+  ansible.builtin.unarchive:
+    src: /usr/local/lib/ghorg-{{ coder_ghorg_version }}.tar.gz
+    dest: /usr/local/bin
+    remote_src: true
+    include: [ghorg]
+    mode: "0755"
+
+- name: Node.js for the coder account (the operator's pinned build)
+  ansible.builtin.include_tasks: "{{ role_path }}/../aioperator/tasks/node.yml"
+  vars:
+    aioperator_node_owner: root
+    aioperator_node_link_dir: /usr/local/bin
+
+- name: Install the assistants and agent-browser into the account's npm prefix
+  become: true
+  become_user: "{{ coder_user }}"
+  ansible.builtin.command:
+    cmd: npm install --global --prefix {{ coder_home }}/.local {{ coder_npm_packages | join(' ') }}
+  environment:
+    PATH: /usr/local/bin:/usr/bin:/bin
+  register: coder_npm
+  changed_when: "'added' in coder_npm.stdout or 'changed' in coder_npm.stdout"
+
+- name: Download Chrome for Testing for agent-browser
+  become: true
+  become_user: "{{ coder_user }}"
+  ansible.builtin.command:
+    cmd: "{{ coder_home }}/.local/bin/agent-browser install"
+    creates: "{{ coder_home }}/.agent-browser"
+  environment:
+    PATH: "{{ coder_home }}/.local/bin:/usr/local/bin:/usr/bin:/bin"
+
+- name: Install the Antigravity CLI (self-updating, not pinnable)
+  become: true
+  become_user: "{{ coder_user }}"
+  ansible.builtin.shell:
+    cmd: set -o pipefail && curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --skip-path
+    executable: /bin/bash
+    creates: "{{ coder_home }}/.local/bin/agy"
+
+- name: Read the router's models
+  ansible.builtin.uri:
+    url: "{{ coder_llm_base_url }}/models"
+    return_content: true
+  register: coder_router_models
+  failed_when: false
+
+- name: Remember the chat models
+  ansible.builtin.set_fact:
+    coder_models: >-
+      {{ (coder_router_models.json.data | default([])) | map(attribute='id')
+         | reject('in', coder_llm_exclude) | list }}
+
+- name: Create the config directories
+  ansible.builtin.file:
+    path: "{{ coder_home }}/{{ item }}"
+    state: directory
+    owner: "{{ coder_user }}"
+    group: "{{ coder_user }}"
+    mode: "0700"
+  loop: [.config, .config/opencode, .claude, .pi, .pi/agent]
+
+- name: Write the account's configuration files
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ coder_home }}/{{ item.dest }}"
+    owner: "{{ coder_user }}"
+    group: "{{ coder_user }}"
+    mode: "0600"
+  loop:
+    - { src: opencode.json.j2, dest: .config/opencode/opencode.json }
+    - { src: pi-models.json.j2, dest: .pi/agent/models.json }
+    - { src: claude-settings.json.j2, dest: .claude/settings.json }
+    - { src: profile.sh.j2, dest: .profile }

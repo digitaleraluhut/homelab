@@ -1,0 +1,10 @@
+{% set models = [] %}
+{% for m in coder_models %}{% set _ = models.append({'id': m}) %}{% endfor %}
+{{ {
+  '$schema': 'https://pi.dev/schemas/models.schema.json',
+  'providers': {'local-ai': {
+    'baseUrl': coder_llm_base_url,
+    'api': 'openai-completions',
+    'apiKey': 'local-ai',
+    'models': models}}
+} | to_nice_json }}
