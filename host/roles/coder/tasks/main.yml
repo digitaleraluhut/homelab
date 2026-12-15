@@ -161,13 +161,14 @@
     mode: "0700"
   loop: [.config, .config/litellm, .claude, .local/bin]
 
-- name: Install the model list sync (LiteLLM -> opencode and pi, at every login)
+- name: Install the account's helpers (model list sync; Claude Code on a local model)
   ansible.builtin.copy:
-    src: sync-local-models
-    dest: "{{ coder_home }}/.local/bin/sync-local-models"
+    src: "{{ item }}"
+    dest: "{{ coder_home }}/.local/bin/{{ item }}"
     owner: root
     group: root
     mode: "0755"
+  loop: [sync-local-models, claude-local]
 
 - name: Write the account's settings
   ansible.builtin.template:

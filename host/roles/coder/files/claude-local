@@ -1,0 +1,18 @@
+#!/bin/sh
+# Claude Code on a local model through the router's Anthropic API (no subscription, no API key).
+# Own state in ~/.claude-local, apart from the subscription login in ~/.claude.
+# Model: CLAUDE_LOCAL_MODEL (default qwen4-35b-a3b); its router context is 128K.
+model="${CLAUDE_LOCAL_MODEL:-qwen4-35b-a3b}"
+exec env \
+  CLAUDE_CONFIG_DIR="$HOME/.claude-local" \
+  ANTHROPIC_BASE_URL="${CLAUDE_LOCAL_BASE_URL:-http://127.0.0.1:8080}" \
+  ANTHROPIC_AUTH_TOKEN=local \
+  ANTHROPIC_MODEL="$model" \
+  ANTHROPIC_DEFAULT_OPUS_MODEL="$model" \
+  ANTHROPIC_DEFAULT_SONNET_MODEL="$model" \
+  ANTHROPIC_DEFAULT_HAIKU_MODEL="$model" \
+  CLAUDE_CODE_SUBAGENT_MODEL="$model" \
+  CLAUDE_CODE_MAX_CONTEXT_TOKENS="${CLAUDE_LOCAL_CONTEXT:-131072}" \
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
+  DISABLE_AUTOUPDATER=1 \
+  claude "$@"
