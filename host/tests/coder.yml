@@ -47,6 +47,18 @@
       changed_when: false
       register: sync
 
+    - name: Run claude-local with a fake claude that prints its environment
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          set -eo pipefail
+          mkdir -p {{ out }}/bin
+          printf '#!/bin/sh\nenv | grep -E "^(ANTHROPIC_|CLAUDE_)" | sort\n' > {{ out }}/bin/claude
+          chmod +x {{ out }}/bin/claude
+          HOME={{ out }}/home PATH={{ out }}/bin:/usr/bin:/bin CLAUDE_LOCAL_MODEL=inkling-2-mini sh ../roles/coder/files/claude-local
+      changed_when: false
+      register: local
+
     - name: Read the results
       ansible.builtin.slurp:
         src: "{{ out }}/{{ item }}"
@@ -77,3 +89,8 @@
           - "'meta skuid 1100 tcp dport { 6443, 10250 } reject' in nft"
           - "'flush ruleset' not in nft"
           - "'sync-local-models --quiet' in profile"
+          - "'ANTHROPIC_BASE_URL=http://127.0.0.1:8080' in local.stdout"
+          - "'ANTHROPIC_MODEL=inkling-2-mini' in local.stdout"
+          - "'ANTHROPIC_DEFAULT_HAIKU_MODEL=inkling-2-mini' in local.stdout"
+          - "'CLAUDE_CONFIG_DIR=' ~ out ~ '/home/.claude-local' in local.stdout"
+          - "'CLAUDE_CODE_MAX_CONTEXT_TOKENS=131072' in local.stdout"
