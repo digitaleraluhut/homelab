@@ -10,6 +10,7 @@
   vars:
     out: "{{ lookup('env', 'RUNNER_TEMP') | default('/tmp', true) }}/rex"
     rex_account: someone   # looked up by UID on the host
+    rex_extra_accounts: [helper]
   tasks:
     - name: Refuse to run unless the scratch directory is a rex test directory
       ansible.builtin.assert:
@@ -43,7 +44,8 @@
         that:
           - accounts.version == 1
           - accounts.accounts.someone.principals == ['tailscale:*']
-          - accounts.accounts | length == 1
+          - accounts.accounts | length == 2
+          - accounts.accounts.helper.principals == ['tailscale:*']
           - "'--extra-listen tailnet://:7297' in unit"
           - "'--allow-anonymous' not in unit"
           - unit is search('(?m)^ExecStart=$')

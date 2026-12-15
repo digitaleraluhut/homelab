@@ -1,0 +1,12 @@
+# {{ ansible_managed }}
+# Only this table is replaced; k3s' rules stay untouched.
+table inet coder_egress
+delete table inet coder_egress
+table inet coder_egress {
+  chain output {
+    type filter hook output priority 0; policy accept;
+    meta skuid {{ coder_uid }} ip daddr {{ coder_blocked_networks | first }} tcp dport {{ coder_litellm_pod_port }} accept
+    meta skuid {{ coder_uid }} tcp dport { {{ coder_blocked_ports | join(', ') }} } reject
+    meta skuid {{ coder_uid }} ip daddr { {{ coder_blocked_networks | join(', ') }} } reject
+  }
+}

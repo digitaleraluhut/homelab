@@ -1,0 +1,6 @@
+# {{ ansible_managed }}
+export PATH="$HOME/.local/bin:$HOME/go/bin:/usr/local/bin:$PATH"
+export LITELLM_BASE_URL={{ coder_litellm_base_url }}
+export LITELLM_DEFAULT_MODEL={{ coder_default_model }}
+sync-local-models --quiet
+[ -n "$BASH_VERSION" ] && [ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"

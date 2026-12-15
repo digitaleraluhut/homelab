@@ -49,12 +49,16 @@
   ansible.builtin.getent:
     database: passwd
 
-- name: Remember the account name
+- name: Remember the account names
   ansible.builtin.set_fact:
     rex_account: >-
       {{ getent_passwd | dict2items
          | selectattr('value.1', 'equalto', rex_account_uid | string)
          | map(attribute='key') | first }}
+    rex_extra_accounts: >-
+      {{ getent_passwd | dict2items
+         | selectattr('value.1', 'in', rex_extra_account_uids | map('string') | list)
+         | map(attribute='key') | list }}
 
 - name: Configure who may use which account
   ansible.builtin.template:
