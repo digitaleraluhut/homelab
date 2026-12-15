@@ -59,13 +59,14 @@ coder_ghorg_sha256: 1fd5ff435f551485b1cf2ab8776d0468e5ef90170e1b56a287e12e28b2a2
 # renovate: datasource=github-releases depName=nolabs-ai/nono
 coder_nono_version: 0.83.0
 coder_nono_sha256: e3e659589a8cfc7676d228c7e0657288f86c8cee83dce3947c7debeccce45aab
-coder_nono_profiles: [nolabs-ai/opencode]
+coder_nono_profiles: [nolabs-ai/pi]
 
 # npm packages installed into the account's own prefix, pinned.
 coder_npm_packages:
   - "@anthropic-ai/claude-code@2.1.347"
   - "@opencode/cli@2.5.1"
   - "@earendil-works/pi-coding-agent@1.10.0"
+  - "pi-acp@0.0.36"
   - "agent-browser@0.45.1"
 
 # LiteLLM (homelab-apps litellm, NodePort on flinker); its key is placed by the owner in

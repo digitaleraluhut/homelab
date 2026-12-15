@@ -1,11 +1,11 @@
 ---
 name: local-subagent
-description: "Run a local subagent (opencode on a local model, in the coder account under the nono sandbox) through ACP with the acp command: for prototypes, research and routine repository work in parallel, without your credentials."
+description: "Run a local subagent (pi on a local model, in the coder account under the nono sandbox) through ACP with the acp command: for prototypes, research and routine repository work in parallel, without your credentials."
 ---
 # Local subagents (acp)
 
-A subagent is opencode on a local router model, started through ACP in the `coder` account and
-sandboxed by nono: it can write only its workspace (`~coder/acp/<id>/work`), reach the network and
+A subagent is pi (behind the `pi-acp` adapter) on a local router model, started through ACP in the
+`coder` account and sandboxed by nono: it can write only its workspace (`~coder/acp/<id>/work`), reach the network and
 the router, and cannot read any credential (gh token, LiteLLM key, Claude, ssh). It works on its own
 (no permission prompts). Background: wiki page `local-subagents`.
 
@@ -16,6 +16,8 @@ the router, and cannot read any credential (gh token, LiteLLM key, Claude, ssh).
 - Do not use: anything with secrets, cluster changes, pushing or merging. You push, after review.
 - One model at a time on the router: if WALL-E or another session uses a different model, every
   turn swaps (40-60 s). Prefer the model already loaded (`curl -s localhost:8080/models`).
+- The router has one slot per model: while WALL-E runs, the subagent's requests queue behind its
+  turns, and a turn can take many minutes (pi retries timed-out requests on its own).
 
 ## Commands
 
