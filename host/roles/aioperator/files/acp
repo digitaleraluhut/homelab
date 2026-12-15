@@ -13,15 +13,16 @@
 Each session has a small daemon that holds the agent's stdin/stdout and listens on
 ~/.local/state/acp/<id>/sock. The client offers no fs or terminal capability, so the agent uses
 its own tools, as coder inside its sandbox. Tool permission requests are allowed: the sandbox,
-not the prompt, sets the limits. Commands: ACP_WORKSPACE_CMD and ACP_AGENT_CMD override the
-sudo calls (tests).
+not the prompt, sets the limits. Other accounts reach coder's helpers through sudo; coder itself
+calls them directly. ACP_WORKSPACE_CMD and ACP_AGENT_CMD override the commands (tests).
 """
 import json, os, queue, re, shlex, signal, socket, subprocess, sys, threading, time
 
 STATE = os.path.expanduser("~/.local/state/acp")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
-WORKSPACE_CMD = os.environ.get("ACP_WORKSPACE_CMD", "sudo -n -u coder /home/coder/.local/bin/agent-workspace {id}")
-AGENT_CMD = os.environ.get("ACP_AGENT_CMD", "sudo -n -u coder /home/coder/.local/bin/agent-acp {id} {model}")
+AS_CODER = "" if os.getuid() == 1100 else "sudo -n -u coder "
+WORKSPACE_CMD = os.environ.get("ACP_WORKSPACE_CMD", AS_CODER + "/home/coder/.local/bin/agent-workspace {id}")
+AGENT_CMD = os.environ.get("ACP_AGENT_CMD", AS_CODER + "/home/coder/.local/bin/agent-acp {id} {model}")
 CAPS = {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}
 
 

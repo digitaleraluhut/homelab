@@ -74,3 +74,8 @@ coder_npm_packages:
 coder_litellm_base_url: http://127.0.0.1:30400/v1
 coder_litellm_pod_port: 4000
 coder_default_model: local-ai/qwen4-35b-a3b
+
+# Remote Control for the owner's new sessions (owner, 2026-12-15; before: claude-remote-new as the
+# operator). Works in ~/projects; starts once the account has a Claude login.
+coder_remote_name: flinker-coder
+coder_remote_dir: "{{ coder_home }}/projects"

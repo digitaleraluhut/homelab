@@ -1,0 +1,28 @@
+# {{ ansible_managed }}
+# Remote Control for new sessions, in the coder account: the owner's subscription (login in
+# ~/.claude), the owner's GitHub token, local subagents through acp without sudo. Starts once the
+# account has a Claude login.
+[Unit]
+Description=Claude Code Remote Control (new sessions, coder account)
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists={{ coder_home }}/.claude/.credentials.json
+
+[Service]
+User={{ coder_user }}
+Group={{ coder_user }}
+WorkingDirectory={{ coder_remote_dir }}
+Environment=HOME={{ coder_home }}
+Environment=PATH={{ coder_home }}/.local/bin:{{ coder_home }}/go/bin:/usr/local/bin:/usr/bin:/bin
+Environment=LITELLM_BASE_URL={{ coder_litellm_base_url }}
+Environment=LITELLM_DEFAULT_MODEL={{ coder_default_model }}
+ExecStart={{ coder_home }}/.local/bin/claude remote-control --name {{ coder_remote_name }}
+# Within the account's limits (MemoryMax, CPUQuota, TasksMax of its user slice).
+Slice=user-{{ coder_uid }}.slice
+# always, not on-failure: Remote Control exits 0 when it gives up after a network outage, and a
+# single session exits when it is complete.
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

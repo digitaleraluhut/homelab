@@ -46,4 +46,8 @@ the turn ends (end_turn, cancelled, timeout).
    own worktree and run them there.
 3. Never paste its output into a PR without checking it; mark what you did not verify.
 4. Clean up workspaces you no longer need (`acp cleanup`).
-5. Logs: `~/.local/state/acp/<id>/events.jsonl` (prompts, tools, permissions, stop reasons).
+5. In the coder account (Remote Control `flinker-coder`) the workspaces are your own files
+   (`~/acp/<id>/work`), and you can commit and push from them. Do not run code the subagent wrote
+   outside its sandbox (tests, scripts, hooks): you run with the account's tokens. Ask the subagent
+   to run it, or read it first.
+6. Logs: `~/.local/state/acp/<id>/events.jsonl` (prompts, tools, permissions, stop reasons).
