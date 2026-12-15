@@ -1,0 +1,25 @@
+#!/bin/sh
+# Start a local subagent for session <id> as an ACP agent on stdin/stdout (runs as coder, via sudo).
+# The agent runs under nono: it can write only ~/acp/<id>/work and its own session home; the
+# account's credentials (gh, LiteLLM key, Claude, ssh) are outside and unreadable. Tools need no
+# approval inside that sandbox. Model: the local router (no key).
+#   agent-acp <id> [model]
+set -eu
+id="${1:?usage: agent-acp <id> [model]}"
+model="${2:-qwen4-35b-a3b}"
+case "$id" in *[!a-z0-9-]*|-*|"") echo "invalid id" >&2; exit 2 ;; esac
+case "$model" in *[!A-Za-z0-9._-]*|"") echo "invalid model" >&2; exit 2 ;; esac
+base="$HOME/acp/$id"; work="$base/work"; shome="$base/home"
+[ -d "$work" ] || { echo "no workspace $work" >&2; exit 2; }
+mkdir -p "$shome/.config/opencode"
+[ -d "$shome/.config/nono" ] || cp -a "$HOME/.config/nono" "$shome/.config/nono"
+cat > "$shome/.config/opencode/opencode.json" <<JSON
+{"\$schema": "https://opencode.ai/config.json", "model": "local/$model",
+ "permission": {"edit": "allow", "bash": "allow", "webfetch": "allow"},
+ "provider": {"local": {"npm": "@ai-sdk/openai-compatible", "name": "local",
+   "options": {"baseURL": "http://127.0.0.1:8080/v1"}, "models": {"$model": {"name": "$model"}}}}}
+JSON
+cd "$work"
+exec env HOME="$shome" nono run --silent --profile nolabs-ai/opencode \
+  --allow "$work" --read "$HOME/.local/lib/node_modules" \
+  -- "$HOME/.local/lib/node_modules/@opencode/cli/bin/opencode.exe" acp

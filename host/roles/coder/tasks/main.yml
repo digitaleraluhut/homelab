@@ -119,6 +119,21 @@
     include: [ghorg]
     mode: "0755"
 
+- name: Download nono (pinned version, verified checksum)
+  ansible.builtin.get_url:
+    url: https://github.com/nolabs-ai/nono/releases/download/v{{ coder_nono_version }}/nono-v{{ coder_nono_version }}-x86_64-unknown-linux-gnu.tar.gz
+    dest: /usr/local/lib/nono-{{ coder_nono_version }}.tar.gz
+    checksum: sha256:{{ coder_nono_sha256 }}
+    mode: "0644"
+
+- name: Unpack nono
+  ansible.builtin.unarchive:
+    src: /usr/local/lib/nono-{{ coder_nono_version }}.tar.gz
+    dest: /usr/local/bin
+    remote_src: true
+    include: [nono]
+    mode: "0755"
+
 - name: Node.js for the coder account (the operator's pinned build)
   ansible.builtin.include_tasks: "{{ role_path }}/../aioperator/tasks/node.yml"
   vars:
@@ -168,7 +183,17 @@
     owner: root
     group: root
     mode: "0755"
-  loop: [sync-local-models, claude-local]
+  loop: [sync-local-models, claude-local, agent-workspace, agent-acp]
+
+- name: Install the nono profiles for the subagents
+  become: true
+  become_user: "{{ coder_user }}"
+  ansible.builtin.command:
+    cmd: /usr/local/bin/nono pull {{ item }}
+    creates: "{{ coder_home }}/.config/nono/packages/{{ item }}"
+  environment:
+    NONO_AUTO_MIGRATE: "1"
+  loop: "{{ coder_nono_profiles }}"
 
 - name: Write the account's settings
   ansible.builtin.template:

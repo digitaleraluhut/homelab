@@ -1,0 +1,44 @@
+---
+# CI check: the ACP client (role aioperator) against a fake ACP agent: start, two turns with a
+# permission request, stop, resume, cleanup. No model, no sudo.
+# Run: ansible-playbook tests/acp-client.yml
+- name: ACP client
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    out: "{{ lookup('env', 'RUNNER_TEMP') | default('/tmp', true) }}/acp-client"
+  tasks:
+    - name: Refuse to run unless the scratch directory is an acp-client test directory
+      ansible.builtin.assert:
+        that: (out | basename) is match('acp-client')
+
+    - name: Run a session through the client
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          set -euo pipefail
+          rm -rf {{ out }}; mkdir -p {{ out }}/work
+          echo '{"repos":[]}' > {{ out }}/spec.json
+          export HOME={{ out }} ACP_WORKSPACE_CMD="echo {{ out }}/work" ACP_AGENT_CMD="{{ playbook_dir }}/files/fake-acp-agent"
+          acp="python3 {{ playbook_dir }}/../roles/aioperator/files/acp"
+          $acp start t-1 --spec {{ out }}/spec.json
+          $acp say t-1 one
+          $acp say t-1 two
+          $acp stop t-1 > /dev/null
+          $acp resume t-1
+          $acp say t-1 three
+          $acp cleanup t-1 > /dev/null
+          $acp list
+      changed_when: false
+      register: run
+
+    - name: Check the transcript
+      ansible.builtin.assert:
+        that:
+          - "'\"status\": \"idle\"' in run.stdout"
+          - "'echo:one perm:a' in run.stdout"
+          - "'echo:two perm:a' in run.stdout"
+          - "'echo:three perm:a' in run.stdout"
+          - "'stop: end_turn' in run.stdout"
+          - run.stdout_lines[-1] is search('t-1 +removed')
