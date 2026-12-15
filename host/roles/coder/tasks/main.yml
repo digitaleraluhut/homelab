@@ -125,6 +125,8 @@
     dest: /usr/local/bin
     remote_src: true
     include: [ghorg]
+    owner: root
+    group: root
     mode: "0755"
 
 - name: Download nono (pinned version, verified checksum)
@@ -140,6 +142,8 @@
     dest: /usr/local/bin
     remote_src: true
     include: [nono]
+    owner: root
+    group: root
     mode: "0755"
 
 - name: Node.js for the coder account (the operator's pinned build)
