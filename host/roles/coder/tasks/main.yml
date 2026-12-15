@@ -197,6 +197,30 @@
     mode: "0755"
   loop: [sync-local-models, claude-local, agent-workspace, agent-acp]
 
+- name: Install the ACP client for local subagents (the operator's, used without sudo here)
+  ansible.builtin.copy:
+    src: "{{ role_path }}/../aioperator/files/acp"
+    dest: "{{ coder_home }}/.local/bin/acp"
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Create the skill directory for Claude Code
+  ansible.builtin.file:
+    path: "{{ coder_home }}/.claude/skills/local-subagent"
+    state: directory
+    owner: "{{ coder_user }}"
+    group: "{{ coder_user }}"
+    mode: "0700"
+
+- name: Install the local-subagent skill
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../skills/local-subagent/SKILL.md"
+    dest: "{{ coder_home }}/.claude/skills/local-subagent/SKILL.md"
+    owner: root
+    group: root
+    mode: "0644"
+
 - name: Install the nono profiles for the subagents
   become: true
   become_user: "{{ coder_user }}"
@@ -217,3 +241,29 @@
   loop:
     - { src: claude-settings.json.j2, dest: .claude/settings.json }
     - { src: profile.sh.j2, dest: .profile }
+
+- name: Create the Remote Control folder
+  ansible.builtin.file:
+    path: "{{ coder_remote_dir }}"
+    state: directory
+    owner: "{{ coder_user }}"
+    group: "{{ coder_user }}"
+    mode: "0700"
+
+- name: Install the Remote Control service
+  ansible.builtin.template:
+    src: claude-remote-coder.service.j2
+    dest: /etc/systemd/system/claude-remote-coder.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd
+
+- name: Flush handlers before enabling the service
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable the Remote Control service (starts once the account has a Claude login)
+  ansible.builtin.systemd_service:
+    name: claude-remote-coder.service
+    enabled: true
+    state: started

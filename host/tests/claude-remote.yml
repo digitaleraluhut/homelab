@@ -86,8 +86,7 @@
           - fresh.stdout == "remote-control --name flinker-digitaleraluhut"
           - "'no session id' in fresh.stderr"
           - resumed.stdout == "remote-control --name flinker-digitaleraluhut --session-id session_TEST123"
-          - texts | select('search', '(?m)^Restart=always$') | list | length == 2
+          - texts | length == 1
+          - texts | select('search', '(?m)^Restart=always$') | list | length == 1
           - "'WorkingDirectory=/home/aioperator/projects/digitaleraluhut\n' in texts[0]"
-          - "'WorkingDirectory=/home/aioperator/projects/privat\n' in texts[1]"
-          - "'remote-control --name flinker-privat\n' in texts[1]"
-          - "'--continue' not in texts[1]"
+          - "'claude-remote-new.service' in aioperator_remote_retired_units"
