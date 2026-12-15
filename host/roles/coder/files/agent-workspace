@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Prepare or remove the workspace of a local subagent session (runs as coder, via sudo).
+
+  agent-workspace <id>            read {"repos": [{"repo": "owner/name", "branch": "b", "base": "main"}]}
+                                  from stdin; clone into ~/repos, a worktree per repo in
+                                  ~/acp/<id>/work/<name>; print the work directory
+  agent-workspace <id> --remove   remove the worktrees and ~/acp/<id>
+  agent-workspace <id> --diff     status, commits since the base and diff of every worktree
+"""
+import json, os, re, shutil, subprocess, sys
+
+HOME = os.path.expanduser("~")
+ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+REF_RE = re.compile(r"^[A-Za-z0-9._/-]{1,200}$")
+
+
+def git(*args, cwd=None):
+    subprocess.run(["git", *args], cwd=cwd, check=True, stdout=subprocess.DEVNULL)
+
+
+def main():
+    if len(sys.argv) < 2 or not ID_RE.match(sys.argv[1]):
+        sys.exit("usage: agent-workspace <id> [--remove]")
+    sid = sys.argv[1]
+    base_dir = os.path.join(HOME, "acp", sid)
+    work = os.path.join(base_dir, "work")
+    if "--diff" in sys.argv[2:]:
+        for name in sorted(os.listdir(work)) if os.path.isdir(work) else []:
+            path = os.path.join(work, name)
+            print(f"===== {name}")
+            for args in (["status", "--short", "--branch"], ["log", "--oneline", "@{upstream}..HEAD"],
+                         ["diff", "HEAD", "--stat"], ["diff", "HEAD"]):
+                r = subprocess.run(["git", "-C", path, *args], capture_output=True, text=True)
+                print(r.stdout, end="")
+        return
+    if "--remove" in sys.argv[2:]:
+        for name in os.listdir(work) if os.path.isdir(work) else []:
+            path = os.path.join(work, name)
+            common = subprocess.run(["git", "-C", path, "rev-parse", "--git-common-dir"], capture_output=True, text=True)
+            if common.returncode == 0:
+                subprocess.run(["git", "-C", os.path.dirname(os.path.abspath(os.path.join(path, common.stdout.strip()))),
+                                "worktree", "remove", "--force", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        shutil.rmtree(base_dir, ignore_errors=True)
+        return
+    spec = json.load(sys.stdin)
+    os.makedirs(work, mode=0o700, exist_ok=True)
+    for r in spec.get("repos", []):
+        repo, branch, base = r["repo"], r["branch"], r.get("base", "main")
+        if not (REPO_RE.match(repo) and REF_RE.match(branch) and REF_RE.match(base)):
+            sys.exit(f"invalid repo or ref: {r}")
+        mirror = os.path.join(HOME, "repos", repo)
+        if not os.path.isdir(os.path.join(mirror, ".git")):
+            os.makedirs(os.path.dirname(mirror), exist_ok=True)
+            git("clone", "-q", f"https://github.com/{repo}.git", mirror)
+        git("fetch", "-q", "origin", cwd=mirror)
+        exists = subprocess.run(["git", "rev-parse", "--verify", "-q", f"origin/{branch}"], cwd=mirror,
+                                stdout=subprocess.DEVNULL).returncode == 0
+        dest = os.path.join(work, repo.split("/")[1])
+        if not os.path.isdir(dest):
+            git("worktree", "add", "-q", "-B", branch, dest, f"origin/{branch}" if exists else f"origin/{base}", cwd=mirror)
+    print(work)
+
+
+if __name__ == "__main__":
+    main()

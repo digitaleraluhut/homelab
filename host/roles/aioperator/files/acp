@@ -1,0 +1,306 @@
+#!/usr/bin/env python3
+"""acp: drive local subagents (Agent Client Protocol) running in the coder account under nono.
+
+  acp start <id> --spec FILE [--model M]   workspace from FILE, agent started, session opened
+  acp say <id> TEXT [--timeout MIN]        one turn; prints the reply, tools and stop reason
+  acp status <id> | acp list               state of one session / all sessions
+  acp cancel <id>                          cancel the running turn (session/cancel)
+  acp stop <id>                            end the agent process; the workspace stays
+  acp resume <id>                          new agent process, session/load, continue
+  acp cleanup <id>                         stop and remove the workspace
+  acp diff <id>                            status, new commits and diff of every worktree (review)
+
+Each session has a small daemon that holds the agent's stdin/stdout and listens on
+~/.local/state/acp/<id>/sock. The client offers no fs or terminal capability, so the agent uses
+its own tools, as coder inside its sandbox. Tool permission requests are allowed: the sandbox,
+not the prompt, sets the limits. Commands: ACP_WORKSPACE_CMD and ACP_AGENT_CMD override the
+sudo calls (tests).
+"""
+import json, os, queue, re, shlex, signal, socket, subprocess, sys, threading, time
+
+STATE = os.path.expanduser("~/.local/state/acp")
+ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+WORKSPACE_CMD = os.environ.get("ACP_WORKSPACE_CMD", "sudo -n -u coder /home/coder/.local/bin/agent-workspace {id}")
+AGENT_CMD = os.environ.get("ACP_AGENT_CMD", "sudo -n -u coder /home/coder/.local/bin/agent-acp {id} {model}")
+CAPS = {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}
+
+
+def sdir(sid):
+    return os.path.join(STATE, sid)
+
+
+def meta_path(sid):
+    return os.path.join(sdir(sid), "meta.json")
+
+
+def read_meta(sid):
+    try:
+        return json.load(open(meta_path(sid)))
+    except OSError:
+        return None
+
+
+def write_meta(sid, **kw):
+    m = read_meta(sid) or {"id": sid}
+    m.update(kw, updated=time.strftime("%Y-%m-%dT%H:%M:%S"))
+    tmp = meta_path(sid) + ".tmp"
+    json.dump(m, open(tmp, "w"), indent=2)
+    os.replace(tmp, meta_path(sid))
+    return m
+
+
+# ---------------------------------------------------------------- daemon (holds the agent)
+class Agent:
+    def __init__(self, sid, model):
+        self.sid = sid
+        cmd = shlex.split(AGENT_CMD.format(id=sid, model=model))
+        self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=open(os.path.join(sdir(sid), "agent.stderr"), "a"),
+                                  text=True, bufsize=1, start_new_session=True)
+        self.q = queue.Queue()
+        self.lock = threading.Lock()
+        self.next_id = 0
+        self.log = open(os.path.join(sdir(sid), "events.jsonl"), "a")
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        for line in self.p.stdout:
+            try:
+                self.q.put(json.loads(line))
+            except ValueError:
+                pass
+        self.q.put(None)
+
+    def send(self, obj):
+        with self.lock:
+            self.p.stdin.write(json.dumps(obj) + "\n")
+            self.p.stdin.flush()
+
+    def event(self, event, **kw):
+        self.log.write(json.dumps({"t": time.time(), "event": event, **kw}) + "\n")
+        self.log.flush()
+
+    def call(self, method, params, timeout, on_update=None):
+        self.next_id += 1
+        rid = self.next_id
+        self.send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+        end = time.time() + timeout
+        while True:
+            left = end - time.time()
+            if left <= 0:
+                raise TimeoutError(method)
+            try:
+                m = self.q.get(timeout=left)
+            except queue.Empty:
+                raise TimeoutError(method)
+            if m is None:
+                raise EOFError("agent exited")
+            if m.get("id") == rid and "method" not in m:
+                if "error" in m:
+                    raise RuntimeError(f"{method}: {m['error']}")
+                return m["result"]
+            self.handle(m, on_update)
+
+    def handle(self, m, on_update):
+        method = m.get("method")
+        if method == "session/request_permission":
+            opts = m["params"]["options"]
+            pick = next((o for o in opts if o["kind"] == "allow_once"), None) or \
+                next((o for o in opts if o["kind"].startswith("allow")), opts[0])
+            self.event("permission", tool=(m["params"].get("toolCall") or {}).get("title"), choice=pick["kind"])
+            self.send({"jsonrpc": "2.0", "id": m["id"], "result": {"outcome": {"outcome": "selected", "optionId": pick["optionId"]}}})
+        elif method == "session/update":
+            u = m["params"]["update"]
+            if on_update:
+                on_update(u)
+        elif "id" in m and method:
+            self.send({"jsonrpc": "2.0", "id": m["id"], "error": {"code": -32601, "message": "not supported by this client"}})
+
+
+def daemon(sid):
+    meta = read_meta(sid)
+    resume = meta.get("status") in ("stopped", "failed") and meta.get("sessionId")
+    agent = Agent(sid, meta.get("model", "qwen4-35b-a3b"))
+    write_meta(sid, status="starting", pid=os.getpid())
+    try:
+        init = agent.call("initialize", {"protocolVersion": 1, "clientCapabilities": CAPS}, 300)
+        agent_info = init.get("agentInfo")
+        if resume:
+            if not init.get("agentCapabilities", {}).get("loadSession"):
+                raise RuntimeError("agent cannot load sessions")
+            agent.call("session/load", {"sessionId": meta["sessionId"], "cwd": meta["cwd"], "mcpServers": []}, 600)
+            session_id = meta["sessionId"]
+        else:
+            session_id = agent.call("session/new", {"cwd": meta["cwd"], "mcpServers": []}, 300)["sessionId"]
+    except Exception as e:
+        write_meta(sid, status="failed", error=str(e))
+        agent.p.kill()
+        return
+    write_meta(sid, status="idle", sessionId=session_id, agent=agent_info,
+               loadSession=init.get("agentCapabilities", {}).get("loadSession"))
+    busy = threading.Event()
+
+    def prompt(text, timeout):
+        busy.set()
+        write_meta(sid, status="busy")
+        out = {"text": [], "tools": [], "plan": None}
+
+        def upd(u):
+            k = u.get("sessionUpdate")
+            if k == "agent_message_chunk":
+                out["text"].append(u["content"].get("text", ""))
+            elif k == "tool_call":
+                out["tools"].append({"title": u.get("title"), "kind": u.get("kind"), "status": u.get("status")})
+                agent.event("tool", title=u.get("title"), tool_kind=u.get("kind"))
+            elif k == "tool_call_update" and u.get("status") and out["tools"]:
+                out["tools"][-1]["status"] = u.get("status")
+            elif k == "plan":
+                out["plan"] = u.get("entries")
+        agent.event("prompt", text=text)
+        try:
+            r = agent.call("session/prompt", {"sessionId": session_id, "prompt": [{"type": "text", "text": text}]}, timeout, upd)
+            stop = r.get("stopReason")
+        except TimeoutError:
+            agent.send({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": session_id}})
+            stop = "timeout"
+        except Exception as e:
+            stop = f"error: {e}"
+        agent.event("turn_end", stopReason=stop)
+        write_meta(sid, status="idle" if agent.p.poll() is None else "stopped", lastStop=stop)
+        busy.clear()
+        return {"stopReason": stop, "text": "".join(out["text"]), "tools": out["tools"], "plan": out["plan"]}
+
+    sock_path = os.path.join(sdir(sid), "sock")
+    if os.path.exists(sock_path):
+        os.unlink(sock_path)
+    srv = socket.socket(socket.AF_UNIX)
+    srv.bind(sock_path)
+    os.chmod(sock_path, 0o600)
+    srv.listen(4)
+    running = True
+    while running:
+        conn, _ = srv.accept()
+        req = json.loads(conn.makefile().readline())
+        cmd = req.get("cmd")
+        if cmd == "prompt":
+            if busy.is_set():
+                resp = {"error": "busy"}
+            else:
+                resp = prompt(req["text"], req.get("timeout", 1800))
+        elif cmd == "cancel":
+            agent.send({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": session_id}})
+            resp = {"ok": True}
+        elif cmd == "stop":
+            running = False
+            resp = {"ok": True}
+        else:
+            resp = {"error": f"unknown command {cmd}"}
+        try:
+            conn.sendall((json.dumps(resp) + "\n").encode())
+        except OSError:
+            pass
+        conn.close()
+    try:
+        agent.p.stdin.close()
+        agent.p.wait(timeout=20)
+    except Exception:
+        os.killpg(agent.p.pid, signal.SIGTERM)
+    write_meta(sid, status="stopped", pid=None)
+    os.unlink(sock_path)
+
+
+# ---------------------------------------------------------------- client commands
+def request(sid, obj, timeout):
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(timeout)
+    s.connect(os.path.join(sdir(sid), "sock"))
+    s.sendall((json.dumps(obj) + "\n").encode())
+    return json.loads(s.makefile().readline())
+
+
+def spawn_daemon(sid):
+    subprocess.Popen([sys.executable, os.path.abspath(__file__), "_daemon", sid], start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=open(os.path.join(sdir(sid), "daemon.stderr"), "a"))
+    for _ in range(600):
+        m = read_meta(sid)
+        if m and m.get("status") in ("idle", "failed"):
+            return m
+        time.sleep(1)
+    return read_meta(sid)
+
+
+def need_id(args):
+    if not args or not ID_RE.match(args[0]):
+        sys.exit("session id: lowercase letters, digits and dashes")
+    return args[0]
+
+
+def opt(args, name, default=None):
+    return args[args.index(name) + 1] if name in args else default
+
+
+def main():
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    cmd, args = sys.argv[1], sys.argv[2:]
+    if cmd == "_daemon":
+        return daemon(args[0])
+    if cmd == "list":
+        for sid in sorted(os.listdir(STATE)) if os.path.isdir(STATE) else []:
+            m = read_meta(sid) or {}
+            print(f"{sid:24} {m.get('status', '?'):8} {m.get('model', '')} last={m.get('lastStop', '-')} {m.get('updated', '')}")
+        return
+    sid = need_id(args)
+    if cmd == "start":
+        spec = opt(args, "--spec")
+        if not spec:
+            sys.exit("--spec FILE required")
+        os.makedirs(sdir(sid), mode=0o700, exist_ok=True)
+        ws = subprocess.run(shlex.split(WORKSPACE_CMD.format(id=sid)), stdin=open(spec), capture_output=True, text=True)
+        if ws.returncode != 0:
+            sys.exit(f"workspace failed: {ws.stderr.strip()}")
+        write_meta(sid, cwd=ws.stdout.strip().splitlines()[-1], model=opt(args, "--model", "qwen4-35b-a3b"),
+                   status="new", spec=json.load(open(spec)))
+        m = spawn_daemon(sid)
+        print(json.dumps({k: m.get(k) for k in ("id", "status", "sessionId", "cwd", "agent", "loadSession", "error")}))
+    elif cmd == "say":
+        text = args[1] if len(args) > 1 else sys.exit("say <id> TEXT")
+        minutes = float(opt(args, "--timeout", "30"))
+        r = request(sid, {"cmd": "prompt", "text": text, "timeout": minutes * 60}, minutes * 60 + 120)
+        if "error" in r:
+            sys.exit(r["error"])
+        print(r["text"].strip())
+        print("\n--- stop:", r["stopReason"], "| tools:", ", ".join(f"{t['title']} [{t.get('status')}]" for t in r["tools"]) or "none")
+    elif cmd == "status":
+        print(json.dumps(read_meta(sid), indent=2))
+    elif cmd == "cancel":
+        print(request(sid, {"cmd": "cancel"}, 30))
+    elif cmd in ("stop", "cleanup"):
+        if os.path.exists(os.path.join(sdir(sid), "sock")):
+            try:
+                request(sid, {"cmd": "stop"}, 60)
+            except OSError:
+                pass
+            for _ in range(60):  # the daemon writes its final state as it exits
+                if not os.path.exists(os.path.join(sdir(sid), "sock")):
+                    break
+                time.sleep(0.5)
+        if cmd == "cleanup":
+            subprocess.run(shlex.split(WORKSPACE_CMD.format(id=sid)) + ["--remove"], check=False)
+            write_meta(sid, status="removed")
+        print(json.dumps(read_meta(sid)))
+    elif cmd == "diff":
+        subprocess.run(shlex.split(WORKSPACE_CMD.format(id=sid)) + ["--diff"], check=False)
+    elif cmd == "resume":
+        m = read_meta(sid)
+        if not m or m.get("status") not in ("stopped", "failed"):
+            sys.exit("only a stopped session can be resumed")
+        m = spawn_daemon(sid)
+        print(json.dumps({k: m.get(k) for k in ("id", "status", "sessionId", "error")}))
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

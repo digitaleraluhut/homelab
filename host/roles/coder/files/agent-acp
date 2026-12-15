@@ -1,0 +1,28 @@
+#!/bin/sh
+# Start a local subagent for session <id> as an ACP agent on stdin/stdout (runs as coder, via sudo).
+# The agent is pi behind the pi-acp adapter, under nono: it can write only ~/acp/<id>/work and its
+# own session home; the account's credentials (gh, LiteLLM key, Claude, ssh) are outside and
+# unreadable. pi asks no tool approvals; the sandbox is the boundary. Model: the local router (no
+# key), reasoning effort as the router's default for that model.
+#   agent-acp <id> [model]
+set -eu
+id="${1:?usage: agent-acp <id> [model]}"
+model="${2:-qwen4-35b-a3b}"
+case "$id" in *[!a-z0-9-]*|-*|"") echo "invalid id" >&2; exit 2 ;; esac
+case "$model" in *[!A-Za-z0-9._-]*|"") echo "invalid model" >&2; exit 2 ;; esac
+base="$HOME/acp/$id"; work="$base/work"; shome="$base/home"
+mods="$HOME/.local/lib/node_modules"
+[ -d "$work" ] || { echo "no workspace $work" >&2; exit 2; }
+mkdir -p "$shome/.pi/agent" "$shome/.config"
+[ -d "$shome/.config/nono" ] || cp -a "$HOME/.config/nono" "$shome/.config/nono"
+cat > "$shome/.pi/agent/models.json" <<JSON
+{"providers": {"local": {"baseUrl": "http://127.0.0.1:8080/v1", "api": "openai-completions",
+  "apiKey": "local", "models": [{"id": "$model", "contextWindow": 131072, "maxTokens": 16384}]}}}
+JSON
+cat > "$shome/.pi/agent/settings.json" <<JSON
+{"defaultProvider": "local", "defaultModel": "$model", "quietStartup": true}
+JSON
+cd "$work"
+exec env HOME="$shome" PI_OFFLINE=1 PI_ACP_PI_COMMAND="$mods/@earendil-works/pi-coding-agent/dist/bundle/cli.js" \
+  nono run --silent --profile nolabs-ai/pi --allow "$work" --read "$mods" \
+  -- "$mods/pi-acp/dist/index.js"

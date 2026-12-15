@@ -56,10 +56,16 @@ aioperator_sudo_aliases:
     - /usr/bin/env XDG_RUNTIME_DIR\=/run/user/{{ aioperator_localai_uid }} /usr/bin/podman images
     - /usr/bin/env XDG_RUNTIME_DIR\=/run/user/{{ aioperator_localai_uid }} /usr/bin/distrobox list
 # Each rule: "(runas) tags: aliases", rendered as "<user> ALL=<rule>".
+  # Local subagents (role coder): prepare a workspace, start an ACP agent under nono. The
+  # scripts validate their arguments; they run as coder, never as root.
+  AIOPERATOR_CODER:
+    - /home/coder/.local/bin/agent-workspace
+    - /home/coder/.local/bin/agent-acp
 aioperator_sudo_rules:
   - "(root) NOPASSWD:NOEXEC: AIOPERATOR_DIAG"
   - "(root) NOPASSWD: AIOPERATOR_MAINT, AIOPERATOR_SVC, AIOPERATOR_AI, AIOPERATOR_GITHUB, AIOPERATOR_WALLE"
   - "(localai) NOPASSWD: AIOPERATOR_LOCALAI_READ"
+  - "(coder) NOPASSWD: AIOPERATOR_CODER"
 
 # Agent skills: name -> directory the symlink points to.
 aioperator_skills_coding_repo: https://github.com/mrsimpson/skills-coding.git

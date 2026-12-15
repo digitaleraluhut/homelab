@@ -82,6 +82,14 @@
 - name: Install the GitHub CLI
   ansible.builtin.include_tasks: github-cli.yml
 
+- name: Install the ACP client for local subagents
+  ansible.builtin.copy:
+    src: acp
+    dest: "{{ aioperator_home }}/.local/bin/acp"
+    owner: "{{ aioperator_user }}"
+    group: "{{ aioperator_user }}"
+    mode: "0755"
+
 - name: Install the gh wrapper that uses the App token
   ansible.builtin.template:
     src: gh-wrapper.sh.j2
