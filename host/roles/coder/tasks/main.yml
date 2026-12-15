@@ -22,6 +22,14 @@
     state: present
     update_cache: true
 
+- name: Create the drop-in directory of the coder user's slice
+  ansible.builtin.file:
+    path: /etc/systemd/system/user-{{ coder_uid }}.slice.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
 - name: Bound memory, CPU and tasks of the coder user's slice
   ansible.builtin.copy:
     dest: /etc/systemd/system/user-{{ coder_uid }}.slice.d/50-limits.conf
@@ -163,7 +171,7 @@
   become: true
   become_user: "{{ coder_user }}"
   ansible.builtin.shell:
-    cmd: set -o pipefail && curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --skip-path
+    cmd: set -o pipefail && curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir {{ coder_home }}/.local/bin
     executable: /bin/bash
     creates: "{{ coder_home }}/.local/bin/agy"
 
