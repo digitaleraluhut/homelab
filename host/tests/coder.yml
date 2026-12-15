@@ -1,5 +1,5 @@
 ---
-# CI check: render the coder account's configuration with sample router models.
+# CI check: render the coder account's files and run its model sync against a fake gateway.
 # Run: ansible-playbook tests/coder.yml
 - name: Coder account configuration
   hosts: localhost
@@ -9,29 +9,53 @@
     - ../roles/coder/defaults/main.yml
   vars:
     out: "{{ lookup('env', 'RUNNER_TEMP') | default('/tmp', true) }}/coder"
-    coder_models: [bienenelfe-1.1, qwen4-35b-a3b]
   tasks:
     - name: Refuse to run unless the scratch directory is a coder test directory
       ansible.builtin.assert:
         that: (out | basename) is match('coder')
 
-    - name: Create the scratch directory
+    - name: Create the scratch directories
       ansible.builtin.file:
-        path: "{{ out }}"
+        path: "{{ out }}/{{ item }}"
         state: directory
         mode: "0755"
+      loop: [www/v1, home/.config/litellm]
 
     - name: Render the templates
       ansible.builtin.template:
         src: "../roles/coder/templates/{{ item }}.j2"
         dest: "{{ out }}/{{ item }}"
         mode: "0644"
-      loop: [opencode.json, pi-models.json, claude-settings.json, coder-egress.nft]
+      loop: [claude-settings.json, coder-egress.nft, profile.sh]
 
-    - name: Read them
+    - name: A fake gateway answer and a key
+      ansible.builtin.copy:
+        dest: "{{ out }}/{{ item.dest }}"
+        content: "{{ item.content }}"
+        mode: "0600"
+      loop:
+        - { dest: www/v1/models, content: '{"data":[{"id":"local-ai/qwen4-35b-a3b"},{"id":"openrouter/x/y"},{"id":"openrouter/*"}]}' }
+        - { dest: home/.config/litellm/key, content: "sk-test\n" }
+
+    - name: Run the sync against the fake gateway
+      ansible.builtin.shell:
+        cmd: |
+          set -e
+          python3 -m http.server 18765 --bind 127.0.0.1 --directory {{ out }}/www >/dev/null 2>&1 &
+          srv=$!; trap 'kill $srv' EXIT; sleep 1
+          HOME={{ out }}/home LITELLM_BASE_URL=http://127.0.0.1:18765/v1 python3 ../roles/coder/files/sync-local-models
+      changed_when: false
+      register: sync
+
+    - name: Read the results
       ansible.builtin.slurp:
         src: "{{ out }}/{{ item }}"
-      loop: [opencode.json, pi-models.json, claude-settings.json, coder-egress.nft]
+      loop:
+        - home/.config/opencode/opencode.json
+        - home/.pi/agent/models.json
+        - claude-settings.json
+        - coder-egress.nft
+        - profile.sh
       register: files
 
     - name: Check them
@@ -40,13 +64,16 @@
         pi: "{{ files.results[1].content | b64decode | from_json }}"
         claude: "{{ files.results[2].content | b64decode | from_json }}"
         nft: "{{ files.results[3].content | b64decode }}"
-        oc_models: "{{ opencode.provider['local-ai'].models }}"
+        profile: "{{ files.results[4].content | b64decode }}"
       ansible.builtin.assert:
         that:
-          - oc_models | length == 2
-          - oc_models['bienenelfe-1.1'].variants.fast.chat_template_kwargs.enable_thinking == false
-          - "oc_models['qwen4-35b-a3b'] == {'name': 'qwen4-35b-a3b'}"
-          - "pi.providers['local-ai'].models == [{'id': 'bienenelfe-1.1'}, {'id': 'qwen4-35b-a3b'}]"
+          - "'2 models' in sync.stdout"
+          - opencode.model == 'litellm/local-ai/qwen4-35b-a3b'
+          - opencode.provider.litellm.models | list == ['local-ai/qwen4-35b-a3b', 'openrouter/x/y']
+          - opencode.provider.litellm.options.apiKey == 'sk-test'
+          - pi.providers.litellm.models | length == 2
           - claude.env.DISABLE_AUTOUPDATER == '1'
+          - "'ip daddr 10.42.0.0/16 tcp dport 4000 accept' in nft"
           - "'meta skuid 1100 tcp dport { 6443, 10250 } reject' in nft"
           - "'flush ruleset' not in nft"
+          - "'sync-local-models --quiet' in profile"

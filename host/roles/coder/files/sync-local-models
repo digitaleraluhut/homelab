@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Write opencode's and pi's model lists from the LiteLLM gateway (run at every login).
+
+Reads the account's LiteLLM key from ~/.config/litellm/key, lists the gateway's models and writes
+~/.config/opencode/opencode.json and ~/.pi/agent/models.json. Without a key or gateway it leaves
+the existing files as they are.
+"""
+import json
+import os
+import sys
+import urllib.request
+
+BASE = os.environ.get("LITELLM_BASE_URL", "http://127.0.0.1:30400/v1")
+DEFAULT = os.environ.get("LITELLM_DEFAULT_MODEL", "local-ai/qwen4-35b-a3b")
+HOME = os.path.expanduser("~")
+KEY_FILE = os.path.join(HOME, ".config/litellm/key")
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    tmp = path + ".tmp"
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+def main():
+    quiet = "--quiet" in sys.argv
+    try:
+        key = open(KEY_FILE).read().strip()
+    except OSError:
+        if not quiet:
+            print(f"no LiteLLM key in {KEY_FILE}; model lists unchanged", file=sys.stderr)
+        return 0
+    req = urllib.request.Request(f"{BASE}/models", headers={"Authorization": f"Bearer {key}"})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            ids = sorted(m["id"] for m in json.load(r)["data"] if not m["id"].endswith("/*"))
+    except Exception as e:  # gateway down: keep the last lists
+        if not quiet:
+            print(f"LiteLLM at {BASE} not reachable ({e}); model lists unchanged", file=sys.stderr)
+        return 0
+    write(os.path.join(HOME, ".config/opencode/opencode.json"), {
+        "$schema": "https://opencode.ai/config.json",
+        "model": f"litellm/{DEFAULT}" if DEFAULT in ids else f"litellm/{ids[0]}" if ids else None,
+        "provider": {"litellm": {
+            "npm": "@ai-sdk/openai-compatible",
+            "name": "LiteLLM",
+            "options": {"baseURL": BASE, "apiKey": key},
+            "models": {i: {"name": i} for i in ids},
+        }},
+    })
+    write(os.path.join(HOME, ".pi/agent/models.json"), {
+        "$schema": "https://pi.dev/schemas/models.schema.json",
+        "providers": {"litellm": {
+            "baseUrl": BASE,
+            "api": "openai-completions",
+            "apiKey": key,
+            "models": [{"id": i} for i in ids],
+        }},
+    })
+    if not quiet:
+        print(f"{len(ids)} models from {BASE}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

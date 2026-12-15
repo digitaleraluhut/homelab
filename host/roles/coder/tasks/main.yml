@@ -152,19 +152,6 @@
     executable: /bin/bash
     creates: "{{ coder_home }}/.local/bin/agy"
 
-- name: Read the router's models
-  ansible.builtin.uri:
-    url: "{{ coder_llm_base_url }}/models"
-    return_content: true
-  register: coder_router_models
-  failed_when: false
-
-- name: Remember the chat models
-  ansible.builtin.set_fact:
-    coder_models: >-
-      {{ (coder_router_models.json.data | default([])) | map(attribute='id')
-         | reject('in', coder_llm_exclude) | list }}
-
 - name: Create the config directories
   ansible.builtin.file:
     path: "{{ coder_home }}/{{ item }}"
@@ -172,9 +159,17 @@
     owner: "{{ coder_user }}"
     group: "{{ coder_user }}"
     mode: "0700"
-  loop: [.config, .config/opencode, .claude, .pi, .pi/agent]
+  loop: [.config, .config/litellm, .claude, .local/bin]
 
-- name: Write the account's configuration files
+- name: Install the model list sync (LiteLLM -> opencode and pi, at every login)
+  ansible.builtin.copy:
+    src: sync-local-models
+    dest: "{{ coder_home }}/.local/bin/sync-local-models"
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the account's settings
   ansible.builtin.template:
     src: "{{ item.src }}"
     dest: "{{ coder_home }}/{{ item.dest }}"
@@ -182,7 +177,5 @@
     group: "{{ coder_user }}"
     mode: "0600"
   loop:
-    - { src: opencode.json.j2, dest: .config/opencode/opencode.json }
-    - { src: pi-models.json.j2, dest: .pi/agent/models.json }
     - { src: claude-settings.json.j2, dest: .claude/settings.json }
     - { src: profile.sh.j2, dest: .profile }

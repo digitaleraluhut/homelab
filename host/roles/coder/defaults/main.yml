@@ -62,6 +62,8 @@ coder_npm_packages:
   - "@earendil-works/pi-coding-agent@1.10.0"
   - "agent-browser@0.45.1"
 
-# The local-ai router; opencode and pi list its models (read at apply time).
-coder_llm_base_url: http://127.0.0.1:8080/v1
-coder_llm_exclude: [bge-m3]
+# LiteLLM (homelab-apps litellm, NodePort on flinker); its key is placed by the owner in
+# ~/.config/litellm/key (budget 10 USD a month). The pod listens on 4000 inside the pod network.
+coder_litellm_base_url: http://127.0.0.1:30400/v1
+coder_litellm_pod_port: 4000
+coder_default_model: local-ai/qwen4-35b-a3b
