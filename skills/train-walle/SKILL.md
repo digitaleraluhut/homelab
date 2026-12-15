@@ -64,9 +64,11 @@ time goes to what a small local model cannot do.
 cat > /tmp/t.json <<'EOF'
 {"id": "<date>-t<n>", "prompt": "<task, or the content of outbox/inputs/<run>.md>", "thinkingLevel": "low"}
 EOF
-sg walle -c 'install -m 640 /tmp/t.json /srv/walle/inbox/tasks/<id>.json'
-sudo systemctl restart walle.service   # runs it now; otherwise the next hourly cycle picks it up
+~/projects/digitaleraluhut/walle/bin/give-task /tmp/t.json   # runs it within 30 s; otherwise the daily cycle (05:00) picks it up
 ```
+
+WALL-E runs once a day at 05:00 (owner, 2026-12-15). Anything else runs only when you ask:
+`bin/give-task` (also after a review answer, without an argument). A restart starts no cycle.
 
 A task should name the files to read (skill, wiki page) and the expected result, so the outcome can
 be judged without interpretation. Every requirement must be buildable with the repo's packages and
