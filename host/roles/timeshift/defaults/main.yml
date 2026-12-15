@@ -12,8 +12,20 @@ timeshift_excludes:
   - /srv/localai/.local/share/containers/**
   - /srv/localai/.cache/**
   - /srv/localai/local-ai/**
+  # role localai: lab slot (experimental models and images)
+  - /srv/localai/lab/**
   # k3s container images
   - /var/lib/rancher/k3s/agent/containerd/**
+  # Longhorn replica data: live block files, rewritten daily (about 17 GB a day in the snapshots);
+  # longhorn-persistent volumes have their own nightly backup, longhorn-uncritical ones none by
+  # decision, and a file copy of a running volume is not consistent anyway
+  - /var/lib/longhorn/**
+  # kubelet: pods' ephemeral volumes (emptyDir, projected secrets)
+  - /var/lib/kubelet/pods/**
+  # apt's package cache
+  - /var/cache/apt/**
+  # role walle: mirrors, fetched again every hour
+  - /srv/walle/repos/**
   # role runner: checkout of this repo
   - /var/lib/homelab-host/checkout/**
   # role aioperator: working checkouts and agent state (owner decision 2026-11-06)
