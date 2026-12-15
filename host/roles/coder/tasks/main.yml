@@ -29,7 +29,7 @@
     group: root
     mode: "0644"
     content: |
-      # {{ ansible_managed }}
+      # Managed by Ansible (homelab, host/roles/coder)
       [Slice]
       MemoryMax={{ coder_memory_max }}
       CPUQuota={{ coder_cpu_quota }}
@@ -52,7 +52,7 @@
     group: root
     mode: "0644"
     content: |
-      # {{ ansible_managed }}
+      # Managed by Ansible (homelab, host/roles/coder)
       [Unit]
       Description=Egress rules for the coder account
       After=network-pre.target
@@ -77,7 +77,7 @@
     group: root
     mode: "0640"
     content: |
-      # {{ ansible_managed }}
+      # Managed by Ansible (homelab, host/roles/coder)
       -a always,exit -F arch=b64 -S execve -F uid={{ coder_uid }} -k coder
   notify: Load the audit rules
 
