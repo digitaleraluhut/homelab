@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """acp: drive local subagents (Agent Client Protocol) running in the coder account under nono.
 
-  acp start <id> --spec FILE [--model M]   workspace from FILE, agent started, session opened
+  acp start <id> --spec FILE [--agent pi|agy] [--model M]
+                                           workspace from FILE, agent started, session opened
   acp say <id> TEXT [--timeout MIN]        one turn; prints the reply, tools and stop reason
   acp status <id> | acp list               state of one session / all sessions
   acp cancel <id>                          cancel the running turn (session/cancel)
@@ -22,7 +23,9 @@ STATE = os.path.expanduser("~/.local/state/acp")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 AS_CODER = "" if os.getuid() == 1100 else "sudo -n -u coder "
 WORKSPACE_CMD = os.environ.get("ACP_WORKSPACE_CMD", AS_CODER + "/home/coder/.local/bin/agent-workspace {id}")
-AGENT_CMD = os.environ.get("ACP_AGENT_CMD", AS_CODER + "/home/coder/.local/bin/agent-acp {id} {model}")
+AGENT_CMD = os.environ.get("ACP_AGENT_CMD", AS_CODER + "/home/coder/.local/bin/agent-acp {id} {model} {agent}")
+# Agents agent-acp can start: pi (local router models) and agy (Antigravity, the owner's Google login).
+AGENTS = {"pi": "qwen4-35b-a3b", "agy": "default"}
 CAPS = {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}
 
 
@@ -50,11 +53,24 @@ def write_meta(sid, **kw):
     return m
 
 
+def select_model(agent, session_id, opened, model):
+    """Switch to `model` when the agent offers model selection (session `models`) and lists it."""
+    models = opened.get("models") or {}
+    available = [m.get("modelId") for m in models.get("availableModels", [])]
+    if not model or model == "default" or not available or models.get("currentModelId") == model:
+        return
+    if model not in available:
+        agent.event("model", requested=model, available=available, note="not offered; agent default kept")
+        return
+    agent.call("session/set_model", {"sessionId": session_id, "modelId": model}, 60)
+    agent.event("model", selected=model)
+
+
 # ---------------------------------------------------------------- daemon (holds the agent)
 class Agent:
-    def __init__(self, sid, model):
+    def __init__(self, sid, model, kind="pi"):
         self.sid = sid
-        cmd = shlex.split(AGENT_CMD.format(id=sid, model=model))
+        cmd = shlex.split(AGENT_CMD.format(id=sid, model=model, agent=kind))
         self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=open(os.path.join(sdir(sid), "agent.stderr"), "a"),
                                   text=True, bufsize=1, start_new_session=True)
@@ -121,7 +137,8 @@ class Agent:
 def daemon(sid):
     meta = read_meta(sid)
     resume = meta.get("status") in ("stopped", "failed") and meta.get("sessionId")
-    agent = Agent(sid, meta.get("model", "qwen4-35b-a3b"))
+    kind = meta.get("agentKind", "pi")
+    agent = Agent(sid, meta.get("model", AGENTS[kind]), kind)
     write_meta(sid, status="starting", pid=os.getpid())
     try:
         init = agent.call("initialize", {"protocolVersion": 1, "clientCapabilities": CAPS}, 300)
@@ -129,10 +146,12 @@ def daemon(sid):
         if resume:
             if not init.get("agentCapabilities", {}).get("loadSession"):
                 raise RuntimeError("agent cannot load sessions")
-            agent.call("session/load", {"sessionId": meta["sessionId"], "cwd": meta["cwd"], "mcpServers": []}, 600)
+            opened = agent.call("session/load", {"sessionId": meta["sessionId"], "cwd": meta["cwd"], "mcpServers": []}, 600)
             session_id = meta["sessionId"]
         else:
-            session_id = agent.call("session/new", {"cwd": meta["cwd"], "mcpServers": []}, 300)["sessionId"]
+            opened = agent.call("session/new", {"cwd": meta["cwd"], "mcpServers": []}, 300)
+            session_id = opened["sessionId"]
+        select_model(agent, session_id, opened or {}, meta.get("model"))
     except Exception as e:
         write_meta(sid, status="failed", error=str(e))
         agent.p.kill()
@@ -250,19 +269,22 @@ def main():
     if cmd == "list":
         for sid in sorted(os.listdir(STATE)) if os.path.isdir(STATE) else []:
             m = read_meta(sid) or {}
-            print(f"{sid:24} {m.get('status', '?'):8} {m.get('model', '')} last={m.get('lastStop', '-')} {m.get('updated', '')}")
+            print(f"{sid:24} {m.get('status', '?'):8} {m.get('agentKind', 'pi')}/{m.get('model', '')} last={m.get('lastStop', '-')} {m.get('updated', '')}")
         return
     sid = need_id(args)
     if cmd == "start":
         spec = opt(args, "--spec")
         if not spec:
             sys.exit("--spec FILE required")
+        kind = opt(args, "--agent", "pi")
+        if kind not in AGENTS:
+            sys.exit(f"--agent must be one of {', '.join(AGENTS)}")
         os.makedirs(sdir(sid), mode=0o700, exist_ok=True)
         ws = subprocess.run(shlex.split(WORKSPACE_CMD.format(id=sid)), stdin=open(spec), capture_output=True, text=True)
         if ws.returncode != 0:
             sys.exit(f"workspace failed: {ws.stderr.strip()}")
-        write_meta(sid, cwd=ws.stdout.strip().splitlines()[-1], model=opt(args, "--model", "qwen4-35b-a3b"),
-                   status="new", spec=json.load(open(spec)))
+        write_meta(sid, cwd=ws.stdout.strip().splitlines()[-1], model=opt(args, "--model", AGENTS[kind]),
+                   agentKind=kind, status="new", spec=json.load(open(spec)))
         m = spawn_daemon(sid)
         print(json.dumps({k: m.get(k) for k in ("id", "status", "sessionId", "cwd", "agent", "loadSession", "error")}))
     elif cmd == "say":

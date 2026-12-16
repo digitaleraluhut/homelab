@@ -1,6 +1,6 @@
 ---
 name: local-subagent
-description: "Run a local subagent (pi on a local model, in the coder account under the nono sandbox) through ACP with the acp command: for prototypes, research and routine repository work in parallel, without your credentials."
+description: "Run a subagent in the coder account under the nono sandbox through ACP with the acp command: pi on a local model (default) or Antigravity (agy) with the owner's Google models; for prototypes, research and routine repository work in parallel, without your credentials."
 ---
 # Local subagents (acp)
 
@@ -19,6 +19,17 @@ the router, and cannot read any credential (gh token, LiteLLM key, Claude, ssh).
 - The router has one slot per model: while WALL-E runs, the subagent's requests queue behind its
   turns, and a turn can take many minutes (pi retries timed-out requests on its own).
 
+## Agents
+
+| `--agent` | What | Models | Cost, limits |
+|---|---|---|---|
+| `pi` (default) | pi via pi-acp | local router (`--model qwen4-35b-a3b`, ...) | free; one model at a time, slots shared with WALL-E |
+| `agy` | Antigravity's own ACP server | the owner's Antigravity subscription (Gemini and others it lists; `--model <id>`, else its default) | the owner's quota; fast, strong |
+
+`agy` reads the owner's Google login inside the sandbox (accepted by the owner, 2026-12-16); gh,
+LiteLLM, Claude and ssh stay unreadable for both. A model id agy does not list is logged in
+`events.jsonl` and its default is kept. Use `agy` for work where the local models are too weak or slow.
+
 ## Commands
 
 ```bash
@@ -26,7 +37,7 @@ the router, and cannot read any credential (gh token, LiteLLM key, Claude, ssh).
 cat > /tmp/spec.json <<'J'
 {"repos": [{"repo": "digitaleraluhut/homelab-apps", "branch": "spike/x", "base": "main"}]}
 J
-acp start <id> --spec /tmp/spec.json [--model qwen4-35b-a3b]   # prints sessionId, cwd
+acp start <id> --spec /tmp/spec.json [--agent pi|agy] [--model M]   # prints sessionId, cwd
 acp say <id> "<task or follow-up>" [--timeout 30]             # one turn; reply, tools, stop reason
 acp status <id>      acp list
 acp cancel <id>                                               # cancel the running turn

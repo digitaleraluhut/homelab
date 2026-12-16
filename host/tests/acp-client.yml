@@ -29,6 +29,12 @@
           $acp resume t-1
           $acp say t-1 three
           $acp cleanup t-1 > /dev/null
+          $acp start t-2 --spec {{ out }}/spec.json --agent agy --model m-big > /dev/null
+          $acp start t-3 --spec {{ out }}/spec.json --agent agy --model m-none > /dev/null
+          echo "agent-stderr: $(cat {{ out }}/.local/state/acp/t-2/agent.stderr)"
+          grep -c '"note"' {{ out }}/.local/state/acp/t-3/events.jsonl | sed 's/^/not-offered: /'
+          $acp start t-4 --spec {{ out }}/spec.json --agent other 2>&1 | sed 's/^/bad-agent: /' || true
+          $acp cleanup t-2 > /dev/null; $acp cleanup t-3 > /dev/null
           $acp list
       changed_when: false
       register: run
@@ -41,4 +47,8 @@
           - "'echo:two perm:a' in run.stdout"
           - "'echo:three perm:a' in run.stdout"
           - "'stop: end_turn' in run.stdout"
-          - run.stdout_lines[-1] is search('t-1 +removed')
+          - "'agent-stderr: set_model m-big' in run.stdout"
+          - "'not-offered: 1' in run.stdout"
+          - "'bad-agent: --agent must be one of pi, agy' in run.stdout"
+          - run.stdout_lines[-3] is search('t-1 +removed +pi/qwen4-35b-a3b')
+          - run.stdout_lines[-2] is search('t-2 +removed +agy/m-big')

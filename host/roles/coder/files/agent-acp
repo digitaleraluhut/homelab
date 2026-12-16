@@ -1,28 +1,43 @@
 #!/bin/sh
-# Start a local subagent for session <id> as an ACP agent on stdin/stdout (runs as coder, via sudo).
-# The agent is pi behind the pi-acp adapter, under nono: it can write only ~/acp/<id>/work and its
-# own session home; the account's credentials (gh, LiteLLM key, Claude, ssh) are outside and
-# unreadable. pi asks no tool approvals; the sandbox is the boundary. Model: the local router (no
-# key), reasoning effort as the router's default for that model.
-#   agent-acp <id> [model]
+# Start a subagent for session <id> as an ACP agent on stdin/stdout (runs as coder; via sudo for the
+# operator). The agent runs under nono and can write only ~/acp/<id>/work plus its own state; it asks
+# no tool approvals, the sandbox is the boundary.
+#   pi  (default): pi behind the pi-acp adapter on a local router model (no key), reasoning effort as
+#        the router's default; own session home, so no credential of the account is readable.
+#   agy: Antigravity's own ACP server with the owner's Google login (Gemini and the other models of
+#        that subscription). The login lies in ~/.gemini, which the agent must read; network open
+#        (owner, 2026-12-16: the risk to that login is accepted). gh, LiteLLM, Claude, ssh stay unreadable.
+#   agent-acp <id> [model] [pi|agy]
 set -eu
-id="${1:?usage: agent-acp <id> [model]}"
+id="${1:?usage: agent-acp <id> [model] [pi|agy]}"
 model="${2:-qwen4-35b-a3b}"
+agent="${3:-pi}"
 case "$id" in *[!a-z0-9-]*|-*|"") echo "invalid id" >&2; exit 2 ;; esac
-case "$model" in *[!A-Za-z0-9._-]*|"") echo "invalid model" >&2; exit 2 ;; esac
-base="$HOME/acp/$id"; work="$base/work"; shome="$base/home"
-mods="$HOME/.local/lib/node_modules"
+case "$model" in *[!A-Za-z0-9._@:-]*|"") echo "invalid model" >&2; exit 2 ;; esac
+base="$HOME/acp/$id"; work="$base/work"
 [ -d "$work" ] || { echo "no workspace $work" >&2; exit 2; }
-mkdir -p "$shome/.pi/agent" "$shome/.config"
-[ -d "$shome/.config/nono" ] || cp -a "$HOME/.config/nono" "$shome/.config/nono"
-cat > "$shome/.pi/agent/models.json" <<JSON
+cd "$work"
+case "$agent" in
+  pi)
+    shome="$base/home"
+    mods="$HOME/.local/lib/node_modules"
+    mkdir -p "$shome/.pi/agent" "$shome/.config"
+    [ -d "$shome/.config/nono" ] || cp -a "$HOME/.config/nono" "$shome/.config/nono"
+    cat > "$shome/.pi/agent/models.json" <<JSON
 {"providers": {"local": {"baseUrl": "http://127.0.0.1:8080/v1", "api": "openai-completions",
   "apiKey": "local", "models": [{"id": "$model", "contextWindow": 131072, "maxTokens": 16384}]}}}
 JSON
-cat > "$shome/.pi/agent/settings.json" <<JSON
+    cat > "$shome/.pi/agent/settings.json" <<JSON
 {"defaultProvider": "local", "defaultModel": "$model", "quietStartup": true}
 JSON
-cd "$work"
-exec env HOME="$shome" PI_OFFLINE=1 PI_ACP_PI_COMMAND="$mods/@earendil-works/pi-coding-agent/dist/bundle/cli.js" \
-  nono run --silent --profile nolabs-ai/pi --allow "$work" --read "$mods" \
-  -- "$mods/pi-acp/dist/index.js"
+    exec env HOME="$shome" PI_OFFLINE=1 PI_ACP_PI_COMMAND="$mods/@earendil-works/pi-coding-agent/dist/bundle/cli.js" \
+      nono run --silent --profile nolabs-ai/pi --allow "$work" --read "$mods" \
+      -- "$mods/pi-acp/dist/index.js"
+    ;;
+  agy)
+    # The model is chosen over ACP (session/set_model) by the client.
+    exec nono run --silent --profile nolabs-ai/antigravity --allow "$work" \
+      -- "$HOME/.local/bin/agy" acp --dangerously-skip-permissions --disable-telemetry
+    ;;
+  *) echo "invalid agent $agent (pi or agy)" >&2; exit 2 ;;
+esac
