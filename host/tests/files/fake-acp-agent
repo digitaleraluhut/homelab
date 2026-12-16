@@ -10,7 +10,11 @@ for line in sys.stdin:
         assert p["clientCapabilities"]["terminal"] is False
         send({"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": 1, "agentInfo": {"name": "fake"}, "agentCapabilities": {"loadSession": True}}})
     elif meth == "session/new":
-        send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": "s1"}})
+        models = {"currentModelId": "m-default", "availableModels": [{"modelId": "m-default"}, {"modelId": "m-big"}]}
+        send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": "s1", "models": models}})
+    elif meth == "session/set_model":
+        sys.stderr.write(f"set_model {p['modelId']}\n"); sys.stderr.flush()
+        send({"jsonrpc": "2.0", "id": mid, "result": {}})
     elif meth == "session/load":
         send({"jsonrpc": "2.0", "id": mid, "result": {}})
     elif meth == "session/prompt":
