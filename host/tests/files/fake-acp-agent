@@ -2,6 +2,7 @@
 """A minimal ACP agent for tests: answers initialize, session/new|load|prompt, asks one permission."""
 import json, sys
 sessions = {}
+sys.stderr.write("argv " + " ".join(sys.argv[1:]) + "\n"); sys.stderr.flush()
 def send(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
 for line in sys.stdin:
     m = json.loads(line)

@@ -30,6 +30,12 @@ the router, and cannot read any credential (gh token, LiteLLM key, Claude, ssh).
 LiteLLM, Claude and ssh stay unreadable for both. A model id agy does not list is logged in
 `events.jsonl` and its default is kept. Use `agy` for work where the local models are too weak or slow.
 
+GitHub access for `agy`: `--profile antigravity-<name>` picks a nono profile from coder's
+`~/.config/nono/profiles` that extends `nolabs-ai/antigravity` with a credential route. The agent
+calls the GitHub API at `$GITHUB_BASE_URL` with the phantom token `$GH_TOKEN`; nono's proxy inserts
+the account's real token and enforces the profile's endpoint rules (e.g. no merge). `git push` does
+not work that way; you push. `acp resume <id> --profile P` changes it for a stopped session.
+
 ## Commands
 
 ```bash
@@ -37,7 +43,7 @@ LiteLLM, Claude and ssh stay unreadable for both. A model id agy does not list i
 cat > /tmp/spec.json <<'J'
 {"repos": [{"repo": "digitaleraluhut/homelab-apps", "branch": "spike/x", "base": "main"}]}
 J
-acp start <id> --spec /tmp/spec.json [--agent pi|agy] [--model M]   # prints sessionId, cwd
+acp start <id> --spec /tmp/spec.json [--agent pi|agy] [--model M] [--profile P]   # prints sessionId, cwd
 acp say <id> "<task or follow-up>" [--timeout 30]             # one turn; reply, tools, stop reason
 acp status <id>      acp list
 acp cancel <id>                                               # cancel the running turn

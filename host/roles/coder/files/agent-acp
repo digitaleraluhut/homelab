@@ -7,11 +7,15 @@
 #   agy: Antigravity's own ACP server with the owner's Google login (Gemini and the other models of
 #        that subscription). The login lies in ~/.gemini, which the agent must read; network open
 #        (owner, 2026-12-16: the risk to that login is accepted). gh, LiteLLM, Claude, ssh stay unreadable.
-#   agent-acp <id> [model] [pi|agy]
+#   agent-acp <id> [model] [pi|agy] [profile]
+#   profile (agy only): a nono profile extending nolabs-ai/antigravity, named antigravity-* in
+#   ~/.config/nono/profiles, e.g. with a GitHub credential route: the agent gets a phantom token and
+#   nono's proxy inserts the real one (the account's gh token never enters the sandbox).
 set -eu
-id="${1:?usage: agent-acp <id> [model] [pi|agy]}"
+id="${1:?usage: agent-acp <id> [model] [pi|agy] [profile]}"
 model="${2:-qwen4-35b-a3b}"
 agent="${3:-pi}"
+profile="${4:-default}"
 case "$id" in *[!a-z0-9-]*|-*|"") echo "invalid id" >&2; exit 2 ;; esac
 case "$model" in *[!A-Za-z0-9._@:-]*|"") echo "invalid model" >&2; exit 2 ;; esac
 base="$HOME/acp/$id"; work="$base/work"
@@ -19,6 +23,7 @@ base="$HOME/acp/$id"; work="$base/work"
 cd "$work"
 case "$agent" in
   pi)
+    [ "$profile" = default ] || { echo "a profile is for agy only" >&2; exit 2; }
     shome="$base/home"
     mods="$HOME/.local/lib/node_modules"
     mkdir -p "$shome/.pi/agent" "$shome/.config"
@@ -36,7 +41,18 @@ JSON
     ;;
   agy)
     # The model is chosen over ACP (session/set_model) by the client.
-    exec nono run --silent --profile nolabs-ai/antigravity --allow "$work" \
+    [ "$profile" = default ] && profile=nolabs-ai/antigravity
+    case "$profile" in
+      nolabs-ai/antigravity) proxyport="" ;;
+      antigravity-*)
+        case "$profile" in *[!A-Za-z0-9_-]*) echo "invalid profile $profile" >&2; exit 2 ;; esac
+        # A credential route runs nono's proxy; such profiles open localhost 32768-60999 for agy's
+        # language server, so the proxy takes a fixed port below that range, one per session id.
+        proxyport="--proxy-port $((20000 + $(printf %s "$id" | cksum | cut -d' ' -f1) % 10000))" ;;
+      *) echo "invalid profile $profile (nolabs-ai/antigravity or antigravity-*)" >&2; exit 2 ;;
+    esac
+    # shellcheck disable=SC2086
+    exec nono run --silent --profile "$profile" $proxyport --allow "$work" \
       -- "$HOME/.local/bin/agy" acp --dangerously-skip-permissions --disable-telemetry
     ;;
   *) echo "invalid agent $agent (pi or agy)" >&2; exit 2 ;;

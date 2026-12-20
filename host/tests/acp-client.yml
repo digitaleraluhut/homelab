@@ -20,7 +20,7 @@
           set -euo pipefail
           rm -rf {{ out }}; mkdir -p {{ out }}/work
           echo '{"repos":[]}' > {{ out }}/spec.json
-          export HOME={{ out }} ACP_WORKSPACE_CMD="echo {{ out }}/work" ACP_AGENT_CMD="{{ playbook_dir }}/files/fake-acp-agent"
+          export HOME={{ out }} ACP_WORKSPACE_CMD="echo {{ out }}/work" ACP_AGENT_CMD="{{ playbook_dir }}/files/fake-acp-agent {agent} {profile}"
           acp="python3 {{ playbook_dir }}/../roles/aioperator/files/acp"
           $acp start t-1 --spec {{ out }}/spec.json
           $acp say t-1 one
@@ -35,6 +35,14 @@
           grep -c '"note"' {{ out }}/.local/state/acp/t-3/events.jsonl | sed 's/^/not-offered: /'
           $acp start t-4 --spec {{ out }}/spec.json --agent other 2>&1 | sed 's/^/bad-agent: /' || true
           $acp cleanup t-2 > /dev/null; $acp cleanup t-3 > /dev/null
+          $acp start t-5 --spec {{ out }}/spec.json --agent agy --profile antigravity-gh-x > /dev/null
+          $acp stop t-5 > /dev/null; $acp resume t-5 > /dev/null
+          echo "profile-runs: $(grep -c 'argv agy antigravity-gh-x' {{ out }}/.local/state/acp/t-5/agent.stderr)"
+          $acp stop t-5 > /dev/null; $acp resume t-5 --profile nolabs-ai/antigravity > /dev/null
+          echo "profile-changed: $(tail -n 2 {{ out }}/.local/state/acp/t-5/agent.stderr | grep -c 'argv agy nolabs-ai/antigravity')"
+          $acp start t-6 --spec {{ out }}/spec.json --profile antigravity-x 2>&1 | sed 's/^/pi-profile: /' || true
+          $acp start t-7 --spec {{ out }}/spec.json --agent agy --profile '../evil' 2>&1 | sed 's/^/bad-profile: /' || true
+          $acp cleanup t-5 > /dev/null
           $acp list
       changed_when: false
       register: run
@@ -47,8 +55,13 @@
           - "'echo:two perm:a' in run.stdout"
           - "'echo:three perm:a' in run.stdout"
           - "'stop: end_turn' in run.stdout"
-          - "'agent-stderr: set_model m-big' in run.stdout"
+          - "'set_model m-big' in run.stdout"
           - "'not-offered: 1' in run.stdout"
           - "'bad-agent: --agent must be one of pi, agy' in run.stdout"
-          - run.stdout_lines[-3] is search('t-1 +removed +pi/qwen4-35b-a3b')
-          - run.stdout_lines[-2] is search('t-2 +removed +agy/m-big')
+          - "'profile-runs: 2' in run.stdout"
+          - "'profile-changed: 1' in run.stdout"
+          - "'pi-profile: --profile works with --agent agy' in run.stdout"
+          - "'bad-profile: --profile works with --agent agy' in run.stdout"
+          - run.stdout | regex_search('t-1 +removed +pi/qwen4-35b-a3b')
+          - run.stdout | regex_search('t-2 +removed +agy/m-big')
+          - run.stdout | regex_search('t-5 +removed +agy/default')
