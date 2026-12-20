@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """acp: drive local subagents (Agent Client Protocol) running in the coder account under nono.
 
-  acp start <id> --spec FILE [--agent pi|agy] [--model M]
+  acp start <id> --spec FILE [--agent pi|agy] [--model M] [--profile P]
                                            workspace from FILE, agent started, session opened
   acp say <id> TEXT [--timeout MIN]        one turn; prints the reply, tools and stop reason
   acp status <id> | acp list               state of one session / all sessions
   acp cancel <id>                          cancel the running turn (session/cancel)
   acp stop <id>                            end the agent process; the workspace stays
-  acp resume <id>                          new agent process, session/load, continue
+  acp resume <id> [--profile P]            new agent process, session/load, continue
   acp cleanup <id>                         stop and remove the workspace
   acp diff <id>                            status, new commits and diff of every worktree (review)
 
@@ -16,6 +16,10 @@ Each session has a small daemon that holds the agent's stdin/stdout and listens 
 its own tools, as coder inside its sandbox. Tool permission requests are allowed: the sandbox,
 not the prompt, sets the limits. Other accounts reach coder's helpers through sudo; coder itself
 calls them directly. ACP_WORKSPACE_CMD and ACP_AGENT_CMD override the commands (tests).
+
+--profile (agy only): a nono profile in coder's ~/.config/nono/profiles named antigravity-*, e.g. one
+with a GitHub credential route (phantom token; nono's proxy inserts the real one). Kept in the
+session's meta, so every later start uses it; resume --profile changes it.
 """
 import json, os, queue, re, shlex, signal, socket, subprocess, sys, threading, time
 
@@ -23,7 +27,9 @@ STATE = os.path.expanduser("~/.local/state/acp")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 AS_CODER = "" if os.getuid() == 1100 else "sudo -n -u coder "
 WORKSPACE_CMD = os.environ.get("ACP_WORKSPACE_CMD", AS_CODER + "/home/coder/.local/bin/agent-workspace {id}")
-AGENT_CMD = os.environ.get("ACP_AGENT_CMD", AS_CODER + "/home/coder/.local/bin/agent-acp {id} {model} {agent}")
+AGENT_CMD = os.environ.get("ACP_AGENT_CMD", AS_CODER + "/home/coder/.local/bin/agent-acp {id} {model} {agent} {profile}")
+# The profile goes on the command line: sudo drops the environment.
+PROFILE_RE = re.compile(r"^(nolabs-ai/antigravity|antigravity-[A-Za-z0-9_-]{1,60})$")
 # Agents agent-acp can start: pi (local router models) and agy (Antigravity, the owner's Google login).
 AGENTS = {"pi": "qwen4-35b-a3b", "agy": "default"}
 CAPS = {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}
@@ -53,6 +59,15 @@ def write_meta(sid, **kw):
     return m
 
 
+def check_profile(profile, kind):
+    """A nono profile for agy (nolabs-ai/antigravity or antigravity-*), or None for the default."""
+    if profile is None:
+        return None
+    if kind != "agy" or not PROFILE_RE.match(profile):
+        sys.exit("--profile works with --agent agy and names nolabs-ai/antigravity or antigravity-<name>")
+    return profile
+
+
 def select_model(agent, session_id, opened, model):
     """Switch to `model` when the agent offers model selection (session `models`) and lists it."""
     models = opened.get("models") or {}
@@ -68,9 +83,9 @@ def select_model(agent, session_id, opened, model):
 
 # ---------------------------------------------------------------- daemon (holds the agent)
 class Agent:
-    def __init__(self, sid, model, kind="pi"):
+    def __init__(self, sid, model, kind="pi", profile=None):
         self.sid = sid
-        cmd = shlex.split(AGENT_CMD.format(id=sid, model=model, agent=kind))
+        cmd = shlex.split(AGENT_CMD.format(id=sid, model=model, agent=kind, profile=profile or "default"))
         self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=open(os.path.join(sdir(sid), "agent.stderr"), "a"),
                                   text=True, bufsize=1, start_new_session=True)
@@ -138,7 +153,7 @@ def daemon(sid):
     meta = read_meta(sid)
     resume = meta.get("status") in ("stopped", "failed") and meta.get("sessionId")
     kind = meta.get("agentKind", "pi")
-    agent = Agent(sid, meta.get("model", AGENTS[kind]), kind)
+    agent = Agent(sid, meta.get("model", AGENTS[kind]), kind, meta.get("nonoProfile"))
     write_meta(sid, status="starting", pid=os.getpid())
     try:
         init = agent.call("initialize", {"protocolVersion": 1, "clientCapabilities": CAPS}, 300)
@@ -279,12 +294,13 @@ def main():
         kind = opt(args, "--agent", "pi")
         if kind not in AGENTS:
             sys.exit(f"--agent must be one of {', '.join(AGENTS)}")
+        profile = check_profile(opt(args, "--profile"), kind)
         os.makedirs(sdir(sid), mode=0o700, exist_ok=True)
         ws = subprocess.run(shlex.split(WORKSPACE_CMD.format(id=sid)), stdin=open(spec), capture_output=True, text=True)
         if ws.returncode != 0:
             sys.exit(f"workspace failed: {ws.stderr.strip()}")
         write_meta(sid, cwd=ws.stdout.strip().splitlines()[-1], model=opt(args, "--model", AGENTS[kind]),
-                   agentKind=kind, status="new", spec=json.load(open(spec)))
+                   agentKind=kind, nonoProfile=profile, status="new", spec=json.load(open(spec)))
         m = spawn_daemon(sid)
         print(json.dumps({k: m.get(k) for k in ("id", "status", "sessionId", "cwd", "agent", "loadSession", "error")}))
     elif cmd == "say":
@@ -319,6 +335,8 @@ def main():
         m = read_meta(sid)
         if not m or m.get("status") not in ("stopped", "failed"):
             sys.exit("only a stopped session can be resumed")
+        if "--profile" in args:
+            write_meta(sid, nonoProfile=check_profile(opt(args, "--profile"), m.get("agentKind", "pi")))
         m = spawn_daemon(sid)
         print(json.dumps({k: m.get(k) for k in ("id", "status", "sessionId", "error")}))
     else:
