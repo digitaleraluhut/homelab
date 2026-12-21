@@ -49,6 +49,7 @@ acp status <id>      acp list
 acp cancel <id>                                               # cancel the running turn
 acp stop <id>        acp resume <id>                          # end the process; continue later (session/load)
 acp diff <id>                                                 # status, new commits, diff per worktree
+acp patch <id> <repo> > /tmp/p.mbox                           # its commits; git am in your own clone, then push
 acp cleanup <id>                                              # stop and remove the workspace
 ```
 
