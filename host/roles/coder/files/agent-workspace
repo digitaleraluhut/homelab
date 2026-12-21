@@ -5,7 +5,8 @@
                                   from stdin; clone into ~/repos, a worktree per repo in
                                   ~/acp/<id>/work/<name>; print the work directory
   agent-workspace <id> --remove   remove the worktrees and ~/acp/<id>
-  agent-workspace <id> --diff     status, commits since the base and diff of every worktree
+  agent-workspace <id> --diff     status, commits since the base and diff of every worktree,
+                                  new untracked files included
 """
 import json, os, re, shutil, subprocess, sys
 
@@ -32,6 +33,13 @@ def main():
             for args in (["status", "--short", "--branch"], ["log", "--oneline", "@{upstream}..HEAD"],
                          ["diff", "HEAD", "--stat"], ["diff", "HEAD"]):
                 r = subprocess.run(["git", "-C", path, *args], capture_output=True, text=True)
+                print(r.stdout, end="")
+            # New files the agent has not added yet, as diffs against nothing.
+            new = subprocess.run(["git", "-C", path, "ls-files", "--others", "--exclude-standard", "-z"],
+                                 capture_output=True, text=True).stdout.split("\0")
+            for f in filter(None, new):
+                r = subprocess.run(["git", "-C", path, "diff", "--no-index", "--", "/dev/null", f],
+                                   capture_output=True, text=True)
                 print(r.stdout, end="")
         return
     if "--remove" in sys.argv[2:]:

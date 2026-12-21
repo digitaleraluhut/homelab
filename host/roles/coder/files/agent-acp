@@ -52,7 +52,8 @@ JSON
       *) echo "invalid profile $profile (nolabs-ai/antigravity or antigravity-*)" >&2; exit 2 ;;
     esac
     # shellcheck disable=SC2086
-    exec nono run --silent --profile "$profile" $proxyport --allow "$work" \
+    # agy runs its shell tools in a pseudo-terminal; nolabs-ai/antigravity does not grant /dev/ptmx.
+    exec nono run --silent --profile "$profile" $proxyport --allow "$work" --allow-file /dev/ptmx \
       -- "$HOME/.local/bin/agy" acp --dangerously-skip-permissions --disable-telemetry
     ;;
   *) echo "invalid agent $agent (pi or agy)" >&2; exit 2 ;;
