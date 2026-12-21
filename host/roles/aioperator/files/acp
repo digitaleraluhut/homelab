@@ -10,6 +10,7 @@
   acp resume <id> [--profile P]            new agent process, session/load, continue
   acp cleanup <id>                         stop and remove the workspace
   acp diff <id>                            status, new commits and diff of every worktree (review)
+  acp patch <id> <repo>                    the worktree's commits as git format-patch output (for git am)
 
 Each session has a small daemon that holds the agent's stdin/stdout and listens on
 ~/.local/state/acp/<id>/sock. The client offers no fs or terminal capability, so the agent uses
@@ -329,6 +330,9 @@ def main():
             subprocess.run(shlex.split(WORKSPACE_CMD.format(id=sid)) + ["--remove"], check=False)
             write_meta(sid, status="removed")
         print(json.dumps(read_meta(sid)))
+    elif cmd == "patch":
+        name = args[1] if len(args) > 1 else sys.exit("patch <id> <repo name>")
+        sys.exit(subprocess.run(shlex.split(WORKSPACE_CMD.format(id=sid)) + ["--patch", name]).returncode)
     elif cmd == "diff":
         subprocess.run(shlex.split(WORKSPACE_CMD.format(id=sid)) + ["--diff"], check=False)
     elif cmd == "resume":

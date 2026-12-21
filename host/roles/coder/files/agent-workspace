@@ -5,8 +5,11 @@
                                   from stdin; clone into ~/repos, a worktree per repo in
                                   ~/acp/<id>/work/<name>; print the work directory
   agent-workspace <id> --remove   remove the worktrees and ~/acp/<id>
-  agent-workspace <id> --diff     status, commits since the base and diff of every worktree,
-                                  new untracked files included
+  agent-workspace <id> --diff     status, commits since the base and the whole change against the
+                                  base (commits, uncommitted and new untracked files) of every worktree
+  agent-workspace <id> --patch <name>
+                                  the commits of worktree <name> since the base, as git format-patch
+                                  output for git am
 """
 import json, os, re, shutil, subprocess, sys
 
@@ -30,8 +33,10 @@ def main():
         for name in sorted(os.listdir(work)) if os.path.isdir(work) else []:
             path = os.path.join(work, name)
             print(f"===== {name}")
+            base = subprocess.run(["git", "-C", path, "merge-base", "@{upstream}", "HEAD"],
+                                  capture_output=True, text=True).stdout.strip() or "HEAD"
             for args in (["status", "--short", "--branch"], ["log", "--oneline", "@{upstream}..HEAD"],
-                         ["diff", "HEAD", "--stat"], ["diff", "HEAD"]):
+                         ["diff", base, "--stat"], ["diff", base]):
                 r = subprocess.run(["git", "-C", path, *args], capture_output=True, text=True)
                 print(r.stdout, end="")
             # New files the agent has not added yet, as diffs against nothing.
@@ -42,6 +47,14 @@ def main():
                                    capture_output=True, text=True)
                 print(r.stdout, end="")
         return
+    if sys.argv[2:3] == ["--patch"]:
+        name = sys.argv[3] if len(sys.argv) > 3 else ""
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", name) or not os.path.isdir(os.path.join(work, name)):
+            sys.exit("usage: agent-workspace <id> --patch <name of a worktree>")
+        r = subprocess.run(["git", "-C", os.path.join(work, name), "format-patch", "--stdout", "@{upstream}..HEAD"],
+                           capture_output=True, text=True)
+        sys.stdout.write(r.stdout)
+        sys.exit(r.returncode)
     if "--remove" in sys.argv[2:]:
         for name in os.listdir(work) if os.path.isdir(work) else []:
             path = os.path.join(work, name)
