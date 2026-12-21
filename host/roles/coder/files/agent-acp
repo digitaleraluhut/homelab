@@ -21,6 +21,26 @@ case "$model" in *[!A-Za-z0-9._@:-]*|"") echo "invalid model" >&2; exit 2 ;; esa
 base="$HOME/acp/$id"; work="$base/work"
 [ -d "$work" ] || { echo "no workspace $work" >&2; exit 2; }
 cd "$work"
+# Grants for both agents, added to the profile's:
+# - commits: each worktree's own git dir, and of the shared repository only objects, refs, logs and
+#   packed-refs (read for the rest): hooks and config stay read-only, so nothing the agent writes there
+#   runs later outside the sandbox.
+# - a private temporary directory (TMPDIR), since /tmp is not granted.
+# - Chrome for browser tests (read only).
+mkdir -p "$base/tmp"
+set -- --allow "$base/tmp" --allow /dev/shm
+[ -d "$HOME/.agent-browser" ] && set -- "$@" --read "$HOME/.agent-browser"
+for g in "$work"/*/.git; do
+  [ -f "$g" ] || continue
+  gitdir=$(sed -n 's/^gitdir: //p' "$g")
+  common=$(git -C "$(dirname "$g")" rev-parse --path-format=absolute --git-common-dir)
+  case "$gitdir" in "$HOME"/repos/*) ;; *) continue ;; esac
+  case "$common" in "$HOME"/repos/*) ;; *) continue ;; esac
+  set -- "$@" --allow "$gitdir" --read "$common" --allow "$common/objects" --allow "$common/refs" \
+    --allow "$common/logs"
+  [ -f "$common/packed-refs" ] && set -- "$@" --allow-file "$common/packed-refs"
+done
+export TMPDIR="$base/tmp"
 case "$agent" in
   pi)
     [ "$profile" = default ] || { echo "a profile is for agy only" >&2; exit 2; }
@@ -36,7 +56,7 @@ JSON
 {"defaultProvider": "local", "defaultModel": "$model", "quietStartup": true}
 JSON
     exec env HOME="$shome" PI_OFFLINE=1 PI_ACP_PI_COMMAND="$mods/@earendil-works/pi-coding-agent/dist/bundle/cli.js" \
-      nono run --silent --profile nolabs-ai/pi --allow "$work" --read "$mods" \
+      nono run --silent --profile nolabs-ai/pi --allow "$work" --read "$mods" "$@" \
       -- "$mods/pi-acp/dist/index.js"
     ;;
   agy)
@@ -53,7 +73,7 @@ JSON
     esac
     # shellcheck disable=SC2086
     # agy runs its shell tools in a pseudo-terminal; nolabs-ai/antigravity does not grant /dev/ptmx.
-    exec nono run --silent --profile "$profile" $proxyport --allow "$work" --allow-file /dev/ptmx \
+    exec nono run --silent --profile "$profile" $proxyport --allow "$work" --allow-file /dev/ptmx "$@" \
       -- "$HOME/.local/bin/agy" acp --dangerously-skip-permissions --disable-telemetry
     ;;
   *) echo "invalid agent $agent (pi or agy)" >&2; exit 2 ;;
