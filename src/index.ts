@@ -153,3 +153,8 @@ import { createRenovate, externalSecretsOperator } from "@mrsimpson/homelab-core
 // everything else only inside the shared preset's window (Saturday mornings), so between those windows a
 // run finds nothing to do for it (owner, 2026-11-24).
 export const renovate = createRenovate({ externalSecretsOperator, schedule: "*/30 * * * *" });
+
+// Self-hosted GitHub Actions runners (homelab#83, first step without MicroVMs): ARC with one scale set
+// for the organization, `runs-on: homelab`. App credentials from Pulumi ESC (arcGithubApp*).
+import { createGithubRunners } from "@mrsimpson/homelab-core-infrastructure";
+export const githubRunners = createGithubRunners({ externalSecretsOperator });
