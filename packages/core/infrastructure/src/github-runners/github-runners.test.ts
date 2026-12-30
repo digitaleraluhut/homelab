@@ -38,12 +38,28 @@ describe("github runners: namespaces and credentials", () => {
   });
 
   it("maps the App credentials from ESC to the keys ARC reads (chart values.yaml, githubConfigSecret)", () => {
-    const es = named("arc-github-app");
+    const es = named("arc-github-app-digitaleraluhut");
     expect(es.metadata.namespace).toBe("ci-github");
     expect(es.spec.data.map((d: any) => `${d.secretKey}=${d.remoteRef.key}`)).toEqual([
       "github_app_id=arcGithubAppId",
       "github_app_installation_id=arcGithubAppInstallationId",
       "github_app_private_key=arcGithubAppPrivateKey",
+    ]);
+  });
+});
+
+describe("github runners: one scale set per organization", () => {
+  it("registers lernapps with its own installation id and the same runs-on label", () => {
+    const l = named("arc-runner-set-lernapps");
+    expect(l.name).toBe("homelab-lernapps");
+    expect(l.values.githubConfigUrl).toBe("https://github.com/lernapps");
+    expect(l.values.runnerScaleSetName).toBe("homelab");
+    expect(l.values.githubConfigSecret).toBe("arc-github-app-lernapps");
+    const keys = named("arc-github-app-lernapps").spec.data.map((d: any) => d.remoteRef.key);
+    expect(keys).toEqual([
+      "arcGithubAppId",
+      "arcGithubAppInstallationIdLernapps",
+      "arcGithubAppPrivateKey",
     ]);
   });
 });
@@ -65,12 +81,12 @@ describe("github runners: controller", () => {
 });
 
 describe("github runners: scale set", () => {
-  const s = () => named("arc-runner-set").values;
+  const s = () => named("arc-runner-set-digitaleraluhut").values;
   const runner = () => s().template.spec.containers.find((x: any) => x.name === "runner");
   it("registers with the organization as runs-on: homelab, at most two runners", () => {
     expect(s().githubConfigUrl).toBe("https://github.com/digitaleraluhut");
     expect(s().runnerScaleSetName).toBe("homelab");
-    expect(s().githubConfigSecret).toBe("arc-github-app");
+    expect(s().githubConfigSecret).toBe("arc-github-app-digitaleraluhut");
     expect(s()).toMatchObject({ minRunners: 0, maxRunners: 2 });
   });
   it("points at the controller's service account by name", () => {

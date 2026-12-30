@@ -7,10 +7,11 @@ import type * as pulumi from "@pulumi/pulumi";
  *
  * - The controller and the scale set's listener run in namespace arc-systems, the runners in ci-github;
  *   both namespaces pod security restricted. The controller watches only ci-github.
- * - Registration through the GitHub App `digitaleraluhut` runners (owner); its credentials come from
- *   Pulumi ESC (arcGithubAppId, arcGithubAppInstallationId, arcGithubAppPrivateKey) through an
- *   ExternalSecret with the keys ARC reads (github_app_id, github_app_installation_id,
- *   github_app_private_key; chart values.yaml, githubConfigSecret).
+ * - One scale set per organization (a scale set registers with one organization). Registration through
+ *   the owner's GitHub App, installed on each organization; its credentials come from Pulumi ESC
+ *   (arcGithubAppId, arcGithubAppPrivateKey, one installation id per organization) through one
+ *   ExternalSecret per organization with the keys ARC reads (github_app_id,
+ *   github_app_installation_id, github_app_private_key; chart values.yaml, githubConfigSecret).
  * - Workflows use `runs-on: homelab`. Each job gets a fresh runner pod (ephemeral, uid 1001), without a
  *   Docker daemon. Steps run in the runner container; a job with `container:` gets its own pod through
  *   the container hooks (containerMode kubernetes-novolume, no volume), with the hook template below.
@@ -21,7 +22,6 @@ import type * as pulumi from "@pulumi/pulumi";
 
 const CONTROLLER_NAMESPACE = "arc-systems";
 const RUNNER_NAMESPACE = "ci-github";
-const SECRET_NAME = "arc-github-app";
 const LABELS = {
   "app.kubernetes.io/managed-by": "pulumi-homelab",
   "app.kubernetes.io/part-of": "github-runners",
@@ -80,15 +80,27 @@ export const HOOK_TEMPLATE = `spec:
           memory: 4Gi
 `;
 
+export interface RunnerOrg {
+  /** GitHub organization the scale set registers with. */
+  org: string;
+  /** ESC key holding the App's installation id on this organization. */
+  installationIdKey: string;
+}
+
+export const DEFAULT_ORGS: RunnerOrg[] = [
+  { org: "digitaleraluhut", installationIdKey: "arcGithubAppInstallationId" },
+  { org: "lernapps", installationIdKey: "arcGithubAppInstallationIdLernapps" },
+];
+
 export interface GithubRunnersArgs {
   externalSecretsOperator: pulumi.Resource;
   storeName?: string;
-  /** Organization (or repository) URL the scale set registers with. */
-  githubConfigUrl?: string;
-  /** The `runs-on` label. */
+  orgs?: RunnerOrg[];
+  /** The `runs-on` label, the same in every organization. */
   scaleSetName?: string;
-  /** Runner group in the organization's settings. */
+  /** Runner group in the organizations' settings. */
   runnerGroup?: string;
+  /** Per organization. */
   maxRunners?: number;
 }
 
@@ -113,29 +125,6 @@ export function createGithubRunners(args: GithubRunnersArgs, opts?: pulumi.Resou
         },
         opts
       )
-  );
-
-  const secret = new k8s.apiextensions.CustomResource(
-    "arc-github-app",
-    {
-      apiVersion: "external-secrets.io/v1beta1",
-      kind: "ExternalSecret",
-      metadata: { name: SECRET_NAME, namespace: RUNNER_NAMESPACE, labels: LABELS },
-      spec: {
-        refreshInterval: "1h",
-        secretStoreRef: { name: storeName, kind: "ClusterSecretStore" },
-        target: { name: SECRET_NAME, creationPolicy: "Owner" },
-        data: [
-          { secretKey: "github_app_id", remoteRef: { key: "arcGithubAppId" } },
-          {
-            secretKey: "github_app_installation_id",
-            remoteRef: { key: "arcGithubAppInstallationId" },
-          },
-          { secretKey: "github_app_private_key", remoteRef: { key: "arcGithubAppPrivateKey" } },
-        ],
-      },
-    },
-    { ...opts, dependsOn: [...namespaces, args.externalSecretsOperator] }
   );
 
   const hookTemplate = new k8s.core.v1.ConfigMap(
@@ -166,59 +155,86 @@ export function createGithubRunners(args: GithubRunnersArgs, opts?: pulumi.Resou
     { ...opts, dependsOn: namespaces }
   );
 
-  const scaleSet = new k8s.helm.v3.Release(
-    "arc-runner-set",
-    {
-      name: scaleSetName,
-      chart: `${CHARTS}/gha-runner-scale-set`,
-      version: CHART_VERSION,
-      namespace: RUNNER_NAMESPACE,
-      values: {
-        githubConfigUrl: args.githubConfigUrl ?? "https://github.com/digitaleraluhut",
-        githubConfigSecret: SECRET_NAME,
-        runnerScaleSetName: scaleSetName,
-        runnerGroup: args.runnerGroup ?? "default",
-        minRunners: 0,
-        maxRunners: args.maxRunners ?? 2,
-        controllerServiceAccount: {
-          namespace: CONTROLLER_NAMESPACE,
-          name: "arc-gha-rs-controller",
+  const scaleSets = (args.orgs ?? DEFAULT_ORGS).map(({ org, installationIdKey }) => {
+    const secretName = `arc-github-app-${org}`;
+    const secret = new k8s.apiextensions.CustomResource(
+      `arc-github-app-${org}`,
+      {
+        apiVersion: "external-secrets.io/v1beta1",
+        kind: "ExternalSecret",
+        metadata: { name: secretName, namespace: RUNNER_NAMESPACE, labels: LABELS },
+        spec: {
+          refreshInterval: "1h",
+          secretStoreRef: { name: storeName, kind: "ClusterSecretStore" },
+          target: { name: secretName, creationPolicy: "Owner" },
+          data: [
+            { secretKey: "github_app_id", remoteRef: { key: "arcGithubAppId" } },
+            {
+              secretKey: "github_app_installation_id",
+              remoteRef: { key: installationIdKey },
+            },
+            { secretKey: "github_app_private_key", remoteRef: { key: "arcGithubAppPrivateKey" } },
+          ],
         },
-        containerMode: { type: "kubernetes-novolume" },
-        listenerTemplate: {
-          spec: {
-            securityContext: restrictedPod(65532, 65532),
-            containers: [{ name: "listener", securityContext: restrictedContainer }],
+      },
+      { ...opts, dependsOn: [...namespaces, args.externalSecretsOperator] }
+    );
+
+    const scaleSet = new k8s.helm.v3.Release(
+      `arc-runner-set-${org}`,
+      {
+        name: `${scaleSetName}-${org}`,
+        chart: `${CHARTS}/gha-runner-scale-set`,
+        version: CHART_VERSION,
+        namespace: RUNNER_NAMESPACE,
+        values: {
+          githubConfigUrl: `https://github.com/${org}`,
+          githubConfigSecret: secretName,
+          runnerScaleSetName: scaleSetName,
+          runnerGroup: args.runnerGroup ?? "default",
+          minRunners: 0,
+          maxRunners: args.maxRunners ?? 2,
+          controllerServiceAccount: {
+            namespace: CONTROLLER_NAMESPACE,
+            name: "arc-gha-rs-controller",
           },
-        },
-        template: {
-          spec: {
-            securityContext: restrictedPod(RUNNER_UID, RUNNER_GID),
-            containers: [
-              {
-                name: "runner",
-                image: RUNNER_IMAGE,
-                command: ["/home/runner/run.sh"],
-                env: [
-                  // Steps of a job without `container:` run in the runner container itself.
-                  { name: "ACTIONS_RUNNER_REQUIRE_JOB_CONTAINER", value: "false" },
-                  { name: "ACTIONS_RUNNER_CONTAINER_HOOK_TEMPLATE", value: "/hook/job.yaml" },
-                ],
-                securityContext: restrictedContainer,
-                resources: {
-                  requests: { cpu: "100m", memory: "256Mi" },
-                  limits: { cpu: "2", memory: "4Gi" },
+          containerMode: { type: "kubernetes-novolume" },
+          listenerTemplate: {
+            spec: {
+              securityContext: restrictedPod(65532, 65532),
+              containers: [{ name: "listener", securityContext: restrictedContainer }],
+            },
+          },
+          template: {
+            spec: {
+              securityContext: restrictedPod(RUNNER_UID, RUNNER_GID),
+              containers: [
+                {
+                  name: "runner",
+                  image: RUNNER_IMAGE,
+                  command: ["/home/runner/run.sh"],
+                  env: [
+                    // Steps of a job without `container:` run in the runner container itself.
+                    { name: "ACTIONS_RUNNER_REQUIRE_JOB_CONTAINER", value: "false" },
+                    { name: "ACTIONS_RUNNER_CONTAINER_HOOK_TEMPLATE", value: "/hook/job.yaml" },
+                  ],
+                  securityContext: restrictedContainer,
+                  resources: {
+                    requests: { cpu: "100m", memory: "256Mi" },
+                    limits: { cpu: "2", memory: "4Gi" },
+                  },
+                  volumeMounts: [{ name: "hook-template", mountPath: "/hook", readOnly: true }],
                 },
-                volumeMounts: [{ name: "hook-template", mountPath: "/hook", readOnly: true }],
-              },
-            ],
-            volumes: [{ name: "hook-template", configMap: { name: "hook-template" } }],
+              ],
+              volumes: [{ name: "hook-template", configMap: { name: "hook-template" } }],
+            },
           },
         },
       },
-    },
-    { ...opts, dependsOn: [controller, secret, hookTemplate] }
-  );
+      { ...opts, dependsOn: [controller, secret, hookTemplate] }
+    );
+    return { org, secret, scaleSet };
+  });
 
-  return { controller, scaleSet, secret };
+  return { controller, scaleSets };
 }
