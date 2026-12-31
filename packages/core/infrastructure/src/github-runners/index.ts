@@ -96,7 +96,7 @@ export interface GithubRunnersArgs {
   externalSecretsOperator: pulumi.Resource;
   storeName?: string;
   orgs?: RunnerOrg[];
-  /** The `runs-on` label, the same in every organization. */
+  /** The `runs-on` label, the same in every organization (scaleSetLabels; the set itself is <label>-<org>). */
   scaleSetName?: string;
   /** Runner group in the organizations' settings. */
   runnerGroup?: string;
@@ -183,14 +183,17 @@ export function createGithubRunners(args: GithubRunnersArgs, opts?: pulumi.Resou
     const scaleSet = new k8s.helm.v3.Release(
       `arc-runner-set-${org}`,
       {
-        name: `${scaleSetName}-${org}`,
+        name: `arc-${org}`,
         chart: `${CHARTS}/gha-runner-scale-set`,
         version: CHART_VERSION,
         namespace: RUNNER_NAMESPACE,
         values: {
           githubConfigUrl: `https://github.com/${org}`,
           githubConfigSecret: secretName,
-          runnerScaleSetName: scaleSetName,
+          // The chart names its objects after runnerScaleSetName (homelab-gha-rs-…), so each organization's
+          // set needs its own name in the shared namespace; runs-on uses the extra label.
+          runnerScaleSetName: `${scaleSetName}-${org}`,
+          scaleSetLabels: [scaleSetName],
           runnerGroup: args.runnerGroup ?? "default",
           minRunners: 0,
           maxRunners: args.maxRunners ?? 2,

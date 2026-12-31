@@ -49,11 +49,18 @@ describe("github runners: namespaces and credentials", () => {
 });
 
 describe("github runners: one scale set per organization", () => {
+  it("gives each set its own name, because the chart names its objects after it", () => {
+    const names = ["digitaleraluhut", "lernapps"].map(
+      (o) => named(`arc-runner-set-${o}`).values.runnerScaleSetName
+    );
+    expect(new Set(names).size).toBe(2);
+  });
   it("registers lernapps with its own installation id and the same runs-on label", () => {
     const l = named("arc-runner-set-lernapps");
-    expect(l.name).toBe("homelab-lernapps");
+    expect(l.name).toBe("arc-lernapps");
     expect(l.values.githubConfigUrl).toBe("https://github.com/lernapps");
-    expect(l.values.runnerScaleSetName).toBe("homelab");
+    expect(l.values.runnerScaleSetName).toBe("homelab-lernapps");
+    expect(l.values.scaleSetLabels).toEqual(["homelab"]);
     expect(l.values.githubConfigSecret).toBe("arc-github-app-lernapps");
     const keys = named("arc-github-app-lernapps").spec.data.map((d: any) => d.remoteRef.key);
     expect(keys).toEqual([
@@ -85,7 +92,8 @@ describe("github runners: scale set", () => {
   const runner = () => s().template.spec.containers.find((x: any) => x.name === "runner");
   it("registers with the organization as runs-on: homelab, at most two runners", () => {
     expect(s().githubConfigUrl).toBe("https://github.com/digitaleraluhut");
-    expect(s().runnerScaleSetName).toBe("homelab");
+    expect(s().runnerScaleSetName).toBe("homelab-digitaleraluhut");
+    expect(s().scaleSetLabels).toEqual(["homelab"]);
     expect(s().githubConfigSecret).toBe("arc-github-app-digitaleraluhut");
     expect(s()).toMatchObject({ minRunners: 0, maxRunners: 2 });
   });
