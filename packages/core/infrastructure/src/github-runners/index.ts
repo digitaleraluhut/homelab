@@ -80,6 +80,21 @@ export const HOOK_TEMPLATE = `spec:
           memory: 4Gi
 `;
 
+// The App key as ESC hands it over can lose its line breaks (one line with spaces, or literal "\n";
+// see renovate/mint-token.mjs normalizePem); ARC needs a PEM it can parse. The ExternalSecret template
+// (engine v2, sprig) rebuilds header, body wrapped at 64 characters, footer; a well-formed key stays
+// the same key.
+export const PRIVATE_KEY_TEMPLATE = [
+  '{{- $k := .github_app_private_key | replace "\\\\n" "\\n" | trim -}}',
+  '{{- $h := regexFind "-----BEGIN [A-Z ]+-----" $k -}}',
+  '{{- $f := regexFind "-----END [A-Z ]+-----" $k -}}',
+  '{{- $b := regexReplaceAll "\\\\s+" ($k | replace $h "" | replace $f "") "" -}}',
+  "{{ $h }}",
+  '{{ regexReplaceAll "(.{64})" $b "${1}\\n" | trimSuffix "\\n" }}',
+  "{{ $f }}",
+  "",
+].join("\n");
+
 export interface RunnerOrg {
   /** GitHub organization the scale set registers with. */
   org: string;
@@ -166,7 +181,18 @@ export function createGithubRunners(args: GithubRunnersArgs, opts?: pulumi.Resou
         spec: {
           refreshInterval: "1h",
           secretStoreRef: { name: storeName, kind: "ClusterSecretStore" },
-          target: { name: secretName, creationPolicy: "Owner" },
+          target: {
+            name: secretName,
+            creationPolicy: "Owner",
+            template: {
+              engineVersion: "v2",
+              data: {
+                github_app_id: "{{ .github_app_id }}",
+                github_app_installation_id: "{{ .github_app_installation_id }}",
+                github_app_private_key: PRIVATE_KEY_TEMPLATE,
+              },
+            },
+          },
           data: [
             { secretKey: "github_app_id", remoteRef: { key: "arcGithubAppId" } },
             {

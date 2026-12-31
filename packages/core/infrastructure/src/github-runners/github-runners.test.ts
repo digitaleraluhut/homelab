@@ -71,6 +71,22 @@ describe("github runners: one scale set per organization", () => {
   });
 });
 
+describe("github runners: App key", () => {
+  it("rebuilds the private key into a PEM ARC can parse (ExternalSecret template, engine v2)", async () => {
+    const { PRIVATE_KEY_TEMPLATE } = await import("./index");
+    for (const org of ["digitaleraluhut", "lernapps"]) {
+      const t = named(`arc-github-app-${org}`).spec.target.template;
+      expect(t.engineVersion).toBe("v2");
+      expect(t.data.github_app_private_key).toBe(PRIVATE_KEY_TEMPLATE);
+      expect(t.data.github_app_id).toBe("{{ .github_app_id }}");
+      expect(t.data.github_app_installation_id).toBe("{{ .github_app_installation_id }}");
+    }
+    // header, body wrapped at 64 characters, footer
+    expect(PRIVATE_KEY_TEMPLATE).toContain('regexFind "-----BEGIN [A-Z ]+-----"');
+    expect(PRIVATE_KEY_TEMPLATE).toContain('regexReplaceAll "(.{64})" $b "${1}\\n"');
+  });
+});
+
 describe("github runners: controller", () => {
   const c = () => named("arc-controller");
   it("installs chart 0.15.1 with the controller image pinned by digest", () => {
