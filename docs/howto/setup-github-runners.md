@@ -12,7 +12,7 @@ Code: `packages/core/infrastructure/src/github-runners` (ARC runner scale sets, 
    pulumi env set $E arcGithubAppInstallationIdLernapps <installation-id lernapps> --string
    pulumi env set $E arcGithubAppPrivateKey --secret --file <key>.pem
    ```
-3. Deploy. In each organization a scale set appears under Organization settings → Actions → Runners as `homelab`.
+3. Deploy. In each organization a scale set appears under Organization settings → Actions → Runners as `homelab-<organization>`, with the label `homelab`.
 4. Which repositories may use it (owner, 2026-12-30: all repositories of both organizations, the owner is
    the only contributor): in each organization, runner group `default` → "Allow public repositories",
    and Settings → Actions → "Fork pull request workflows from outside collaborators" →
