@@ -137,6 +137,23 @@
     mode: "0755"
   notify: Restart walle-kube-bridge
 
+- name: Create the GitHub App config directory (contents placed by the owner)
+  ansible.builtin.file:
+    path: "{{ walle_github_app_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Install the GitHub proxy
+  ansible.builtin.copy:
+    src: walle-github.py
+    dest: /usr/local/lib/walle/walle-github.py
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Restart walle-github
+
 - name: Install WALL-E's kubeconfig (no token; points at the bridge)
   ansible.builtin.template:
     src: walle-kubeconfig.j2
@@ -163,7 +180,7 @@
     owner: root
     group: root
     mode: "0644"
-  loop: [walle-fetch.service, walle-kube.service, walle-kube-bridge.service]
+  loop: [walle-fetch.service, walle-kube.service, walle-kube-bridge.service, walle-github.service]
   notify: "Restart {{ item | replace('.service', '') }}"
 
 - name: Flush handlers before switching units
@@ -206,3 +223,10 @@
     enabled: true
     state: started
   loop: [walle-kube.service, walle-kube-bridge.service]
+
+# GitHub access; skipped (condition) until the owner has placed the App key.
+- name: Keep WALL-E's GitHub proxy running
+  ansible.builtin.systemd_service:
+    name: walle-github.service
+    enabled: true
+    state: started

@@ -44,6 +44,20 @@ walle_kube_socket_dir: /run/walle-kube
 walle_kube_bridge_port: 8899
 walle_kube_kubeconfig: /usr/local/lib/walle/kubeconfig   # token-less, WALL-E's KUBECONFIG
 
+# GitHub through the App digitaleraluhut-walle (stage 2, owner 2026-12-31): walle-github.service
+# holds the App key and mints short-lived tokens; WALL-E reaches GitHub only through it, on
+# 127.0.0.1:{{ walle_github_port }} (push to walle/* branches, pull requests, issues, comments,
+# auto-merge of its own pull requests in walle_github_automerge_repositories; never a merge).
+# Placed by the owner, like the operator's App (never in git):
+#   sudo install -D -m 600 -o root -g root <key>.pem {{ walle_github_app_dir }}/private-key.pem
+#   printf 'APP_ID=<id>\nINSTALLATION_ID=<id>\n' | sudo install -m 600 -o root -g root /dev/stdin {{ walle_github_app_dir }}/app.env
+#   sudo systemctl restart walle-github.service   # credentials are read at start
+walle_github_app_dir: /etc/homelab/walle-github-app
+walle_github_port: 8897
+walle_github_repositories: [homelab, homelab-apps, local-ai, homelab-wiki, walle]
+walle_github_automerge_repositories: [homelab-apps]
+walle_github_bot_login: digitaleraluhut-walle[bot]
+
 # Node.js of the operator role (root-owned, pinned).
 walle_node_bin: "{{ aioperator_node_dir }}/bin"
 
