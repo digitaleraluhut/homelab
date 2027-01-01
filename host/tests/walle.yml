@@ -33,6 +33,7 @@
         - {src: ../roles/walle/templates/walle-fetch.service.j2, dest: walle-fetch.service}
         - {src: ../roles/walle/templates/walle-kube.service.j2, dest: walle-kube.service}
         - {src: ../roles/walle/templates/walle-kube-bridge.service.j2, dest: walle-kube-bridge.service}
+        - {src: ../roles/walle/templates/walle-github.service.j2, dest: walle-github.service}
         - {src: ../roles/walle/templates/walle-kubeconfig.j2, dest: walle.kubeconfig}
         - {src: ../roles/walle/templates/walle-gitconfig.j2, dest: walle.gitconfig}
         - {src: ../roles/aioperator/templates/gitconfig.j2, dest: operator.gitconfig}
@@ -48,6 +49,7 @@
         - walle-fetch.service
         - walle-kube.service
         - walle-kube-bridge.service
+        - walle-github.service
         - walle.kubeconfig
         - operator.gitconfig
         - walle.gitconfig
@@ -92,6 +94,13 @@
           - "'DynamicUser=true' in files['walle-kube-bridge.service']"
           - "'Credential' not in files['walle-kube-bridge.service']"
           - "'IPAddressAllow=localhost' in files['walle-kube-bridge.service']"
+          # The GitHub proxy serves user walle only, holds the App key as a credential, reaches
+          # no internal network, and lets auto-merge only in homelab-apps.
+          - "'WALLE_GITHUB_USERS=walle' in files['walle-github.service']"
+          - "'DynamicUser=true' in files['walle-github.service']"
+          - "'LoadCredential=private-key.pem:' + walle_github_app_dir + '/private-key.pem' in files['walle-github.service']"
+          - "'IPAddressDeny=0.0.0.0/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 169.254.0.0/16 fc00::/7 fe80::/10' in files['walle-github.service']"
+          - "'WALLE_GITHUB_AUTOMERGE_REPOS=homelab-apps\"' in files['walle-github.service']"
           # The web proxy reaches any public host but no internal network, and
           # screens for the token it reads itself (no allowlist any more).
           - "'IPAddressDeny=0.0.0.0/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10' in files['walle-fetch.service']"
@@ -123,4 +132,9 @@
     - name: The cluster bridge passes its unit tests (serves only the allowed user)
       ansible.builtin.command:
         cmd: python3 -B {{ playbook_dir }}/../roles/walle/files/test_walle_kube_bridge.py
+      changed_when: false
+
+    - name: The GitHub proxy passes its unit tests (walle/* pushes only, no approvals, no merges)
+      ansible.builtin.command:
+        cmd: python3 -B {{ playbook_dir }}/../roles/walle/files/test_walle_github.py
       changed_when: false

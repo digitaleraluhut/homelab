@@ -1,0 +1,50 @@
+# {{ ansible_managed }}
+# WALL-E's GitHub access (App digitaleraluhut-walle): holds the App key, mints short-lived tokens
+# and forwards only what WALL-E's stage allows, on 127.0.0.1:{{ walle_github_port }}, to connections
+# owned by user {{ walle_user }} only (checked in /proc/net/tcp). WALL-E never sees a token.
+[Unit]
+Description=WALL-E GitHub access (proxy, user {{ walle_user }} only)
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists={{ walle_github_app_dir }}/private-key.pem
+
+[Service]
+DynamicUser=true
+LoadCredential=private-key.pem:{{ walle_github_app_dir }}/private-key.pem
+LoadCredential=app.env:{{ walle_github_app_dir }}/app.env
+Environment=WALLE_GITHUB_PORT={{ walle_github_port }}
+Environment=WALLE_GITHUB_USERS={{ walle_user }}
+Environment=WALLE_GITHUB_ORG=digitaleraluhut
+Environment="WALLE_GITHUB_REPOS={{ walle_github_repositories | join(' ') }}"
+Environment="WALLE_GITHUB_AUTOMERGE_REPOS={{ walle_github_automerge_repositories | join(' ') }}"
+Environment=WALLE_GITHUB_BOT_LOGIN={{ walle_github_bot_login }}
+Environment=WALLE_GITHUB_KEY=%d/private-key.pem
+Environment=WALLE_GITHUB_APP_ENV=%d/app.env
+ExecStart=/usr/bin/python3 /usr/local/lib/walle/walle-github.py
+Restart=on-failure
+RestartSec=10
+
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+RestrictSUIDSGID=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+LockPersonality=true
+RestrictRealtime=true
+RestrictNamespaces=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# GitHub yes, the internal network no (as walle-fetch).
+IPAddressDeny=0.0.0.0/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 169.254.0.0/16 fc00::/7 fe80::/10
+MemoryMax=512M
+TasksMax=128
+
+[Install]
+WantedBy=multi-user.target
