@@ -39,13 +39,14 @@ import urllib.request
 API = os.environ.get("WALLE_GITHUB_API", "https://api.github.com")
 WEB = os.environ.get("WALLE_GITHUB_WEB", "https://github.com")
 BRANCH_PREFIX = "walle/"
+# The App's permissions (owner, 2026-12-31); asking for one the installation lacks fails the
+# whole token request (422).
 PERMISSIONS = {
     "contents": "write",
     "pull_requests": "write",
     "issues": "write",
     "checks": "read",
     "actions": "read",
-    "statuses": "read",
 }
 HOP_BY_HOP = {"connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrade",
               "proxy-authorization", "proxy-authenticate", "host", "content-length", "authorization"}
@@ -187,8 +188,12 @@ class Tokens:
             headers={"Accept": "application/vnd.github+json", "User-Agent": "walle-github",
                      "Authorization": f"Bearer {header}.{payload}.{b64url(sig)}"},
         )
-        with urllib.request.urlopen(req, timeout=30) as r:
-            data = json.load(r)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                data = json.load(r)
+        except urllib.error.HTTPError as e:
+            print(f"token request refused: HTTP {e.code} {e.read()[:300].decode(errors='replace')}", flush=True)
+            raise
         expires = calendar.timegm(time.strptime(data["expires_at"], "%Y-%m-%dT%H:%M:%SZ"))
         print("token minted", flush=True)
         return data["token"], expires
