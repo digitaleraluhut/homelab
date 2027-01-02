@@ -82,6 +82,14 @@ class Api(unittest.TestCase):
                 api("PATCH", "/repos/digitaleraluhut/homelab/issues/5", body)
 
 
+class Tokens(unittest.TestCase):
+    def test_asks_only_for_the_apps_permissions(self):
+        # App digitaleraluhut-walle (GET /apps/digitaleraluhut-walle, 2027-01-02): actions read,
+        # checks read, contents write, issues write, metadata read, pull_requests write.
+        self.assertEqual(wg.PERMISSIONS, {"contents": "write", "pull_requests": "write", "issues": "write",
+                                          "checks": "read", "actions": "read"})
+
+
 class Git(unittest.TestCase):
     def check(self, path, body=b""):
         wg.check_git("POST", path, "", body, ORG, REPOS)
